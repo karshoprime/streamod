@@ -16,6 +16,15 @@ module.exports = {
       'gpt-4o'
     ]
   },
+  claude: {
+    name: 'Anthropic Claude',
+    keyLabel: 'API Key',
+    keyHelp: 'platform.claude.com → API Keys (a Claude.ai subscription does not include API access).',
+    models: [
+      'claude-haiku-5-5',
+      'claude-sonnet-5-5'
+    ]
+  },
   gemini: {
     name: 'Google Gemini',
     keyLabel: 'API Key',

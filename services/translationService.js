@@ -116,6 +116,30 @@ async function translateWithOpenAI({ apiKey, model, prompt }) {
   return response.data.choices[0].message.content;
 }
 
+async function translateWithClaude({ apiKey, model, prompt }) {
+  const response = await axios.post(
+    'https://api.anthropic.com/v1/messages',
+    {
+      model: model || 'claude-haiku-5-5',
+      max_tokens: 4096,
+      messages: [{ role: 'user', content: prompt }]
+    },
+    {
+      headers: {
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'content-type': 'application/json'
+      },
+      timeout: 60000
+    }
+  );
+
+  return (response.data?.content || [])
+    .filter(part => part.type === 'text')
+    .map(part => part.text)
+    .join('');
+}
+
 async function translateWithGemini({ apiKey, model, prompt }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model || 'gemini-2.5-flash'}:generateContent?key=${apiKey}`;
 
@@ -168,9 +192,14 @@ function parseLlmJson(raw) {
 async function translateWithLlm({ user, title, description, sourceLanguage, targetLanguages, maxTitleLength }) {
   const prompt = buildPrompt({ title, description, sourceLanguage, targetLanguages, maxTitleLength });
 
-  const raw = user.ai_provider === 'gemini'
-    ? await translateWithGemini({ apiKey: user.ai_api_key, model: user.ai_model, prompt })
-    : await translateWithOpenAI({ apiKey: user.ai_api_key, model: user.ai_model, prompt });
+  let raw;
+  if (user.ai_provider === 'gemini') {
+    raw = await translateWithGemini({ apiKey: user.ai_api_key, model: user.ai_model, prompt });
+  } else if (user.ai_provider === 'claude') {
+    raw = await translateWithClaude({ apiKey: user.ai_api_key, model: user.ai_model, prompt });
+  } else {
+    raw = await translateWithOpenAI({ apiKey: user.ai_api_key, model: user.ai_model, prompt });
+  }
 
   return parseLlmJson(raw);
 }
