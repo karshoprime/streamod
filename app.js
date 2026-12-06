@@ -5689,6 +5689,10 @@ app.get('/api/translate/videos', isAuthenticated, async (req, res) => {
 
     const selectedTab = ['regular', 'live', 'afterlive'].includes(tab) ? tab : 'regular';
     const MAX_ITEMS = 200;
+    const MAX_UPLOADS_SCANNED = 2000;
+    const loadErrors = [];
+
+    const errorText = (err) => err.response?.data?.error?.message || err.message;
 
     // Collect video IDs from a paged YouTube list call, up to MAX_ITEMS.
     const collectIds = async (label, fetchPage, pickId) => {
@@ -5704,7 +5708,8 @@ app.get('/api/translate/videos', isAuthenticated, async (req, res) => {
           pageToken = response.data.nextPageToken;
         } while (pageToken && ids.length < MAX_ITEMS);
       } catch (listErr) {
-        console.error(`[Translate API] Failed loading ${label}:`, listErr.message);
+        console.error(`[Translate API] Failed loading ${label}:`, errorText(listErr));
+        loadErrors.push(`${label}: ${errorText(listErr)}`);
       }
       return ids.slice(0, MAX_ITEMS);
     };
@@ -5722,60 +5727,90 @@ app.get('/api/translate/videos', isAuthenticated, async (req, res) => {
       (item) => item.id
     );
 
-    let candidateIds = [];
+    // videos.list accepts at most 50 IDs per call.
+    const fetchVideos = async (ids) => {
+      const out = [];
+      for (let i = 0; i < ids.length; i += 50) {
+        const videosResponse = await youtube.videos.list({
+          part: ['snippet', 'liveStreamingDetails', 'localizations', 'status'],
+          id: ids.slice(i, i + 50),
+          maxResults: 50
+        });
+        out.push(...(videosResponse.data.items || []));
+      }
+      return out;
+    };
+
+    let items = [];
+    let scannedUploads = 0;
     if (selectedTab === 'regular') {
-      // Regular videos come from the channel's uploads playlist. search.list
-      // (used before) returned only the 25 newest items, mostly lives on this
-      // kind of channel, so regular videos were pushed out of the list.
+      // Regular videos come from the channel's uploads playlist. On a live-heavy
+      // channel the newest uploads are mostly live replays, so keep paging and
+      // keep only non-live videos until MAX_ITEMS are found or the list ends.
       let uploadsPlaylistId = null;
       try {
         const channelResponse = await youtube.channels.list({
           part: ['contentDetails'],
-          id: [selectedChannel.channel_id]
+          mine: true
         });
-        uploadsPlaylistId = channelResponse.data.items?.[0]?.contentDetails?.relatedPlaylists?.uploads || null;
+        const own = (channelResponse.data.items || []);
+        const match = own.find(c => c.id === selectedChannel.channel_id) || own[0];
+        uploadsPlaylistId = match?.contentDetails?.relatedPlaylists?.uploads || null;
+        if (!uploadsPlaylistId && selectedChannel.channel_id) {
+          uploadsPlaylistId = `UU${String(selectedChannel.channel_id).slice(2)}`;
+        }
       } catch (channelErr) {
-        console.error('[Translate API] Failed loading uploads playlist:', channelErr.message);
+        console.error('[Translate API] Failed loading uploads playlist:', errorText(channelErr));
+        loadErrors.push(`channel: ${errorText(channelErr)}`);
+        if (selectedChannel.channel_id && String(selectedChannel.channel_id).startsWith('UC')) {
+          uploadsPlaylistId = `UU${String(selectedChannel.channel_id).slice(2)}`;
+        }
       }
+
       if (uploadsPlaylistId) {
-        candidateIds = await collectIds(
-          'uploads playlist',
-          (pageToken) => youtube.playlistItems.list({
-            part: ['contentDetails'],
-            playlistId: uploadsPlaylistId,
-            maxResults: 50,
-            pageToken
-          }),
-          (item) => item.contentDetails?.videoId
-        );
+        let pageToken;
+        try {
+          do {
+            const page = await youtube.playlistItems.list({
+              part: ['contentDetails'],
+              playlistId: uploadsPlaylistId,
+              maxResults: 50,
+              pageToken
+            });
+            const ids = (page.data.items || []).map(it => it.contentDetails?.videoId).filter(Boolean);
+            scannedUploads += ids.length;
+            const pageVideos = await fetchVideos(ids);
+            items.push(...pageVideos.filter(v => !v.liveStreamingDetails));
+            pageToken = page.data.nextPageToken;
+          } while (pageToken && items.length < MAX_ITEMS && scannedUploads < MAX_UPLOADS_SCANNED);
+        } catch (uploadsErr) {
+          console.error('[Translate API] Failed loading uploads:', errorText(uploadsErr));
+          loadErrors.push(`uploads: ${errorText(uploadsErr)}`);
+        }
+        items = items.slice(0, MAX_ITEMS);
       }
-    } else if (selectedTab === 'live') {
-      candidateIds = [
-        ...(await listBroadcasts('active')),
-        ...(await listBroadcasts('upcoming'))
-      ];
     } else {
-      candidateIds = await listBroadcasts('completed');
+      const candidateIds = selectedTab === 'live'
+        ? [...(await listBroadcasts('active')), ...(await listBroadcasts('upcoming'))]
+        : await listBroadcasts('completed');
+      const videoIds = [...new Set(candidateIds)];
+      if (videoIds.length) {
+        try {
+          items = await fetchVideos(videoIds);
+        } catch (videosErr) {
+          console.error('[Translate API] Failed loading video details:', errorText(videosErr));
+          loadErrors.push(`videos: ${errorText(videosErr)}`);
+        }
+      }
     }
+    console.log(`[Translate API] tab=${selectedTab} videos:`, items.length, selectedTab === 'regular' ? `(scanned ${scannedUploads} uploads)` : '');
 
-    const videoIds = [...new Set(candidateIds)];
-    console.log(`[Translate API] tab=${selectedTab} candidate videos:`, videoIds.length);
-
-    if (videoIds.length === 0) {
-      return res.json({ success: true, videos: [] });
-    }
-
-    // videos.list accepts at most 50 IDs per call.
-    const items = [];
-    for (let i = 0; i < videoIds.length; i += 50) {
-      const videosResponse = await youtube.videos.list({
-        part: ['snippet', 'liveStreamingDetails', 'localizations', 'status'],
-        id: videoIds.slice(i, i + 50),
-        maxResults: 50
+    if (!items.length && loadErrors.length) {
+      return res.json({
+        success: false,
+        error: `Could not load videos from YouTube: ${loadErrors[0]}`
       });
-      items.push(...(videosResponse.data.items || []));
     }
-    console.log('[Translate API] videos.list items:', items.length);
 
     // Classify every video by what YouTube says it is now:
     //  regular   - never a live stream (no liveStreamingDetails)
@@ -5834,9 +5869,17 @@ app.get('/api/translate/videos', isAuthenticated, async (req, res) => {
       videos = videos.filter(v => v.kind === 'afterlive');
     }
 
+    const emptyMessage = videos.length ? null : ({
+      regular: scannedUploads
+        ? `No regular videos in the latest ${scannedUploads} uploads (only live streams).`
+        : 'This channel has no uploaded videos.',
+      live: 'No live or scheduled broadcasts right now.',
+      afterlive: 'No finished live streams found.'
+    })[selectedTab];
+
     videos.sort((a, b) => new Date(b.uploadDate || 0) - new Date(a.uploadDate || 0));
 
-    return res.json({ success: true, videos });
+    return res.json({ success: true, videos, emptyMessage });
   } catch (error) {
     console.error('Translate videos API error:', error.response?.data || error.message || error);
     return res.status(500).json({ success: false, error: 'Failed to load videos' });

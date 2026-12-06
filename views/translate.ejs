@@ -247,7 +247,7 @@ function updateLanguageSummary(localizations = []) {
   const summary = document.getElementById('channelLanguageSummary');
 
   if (!localizations || localizations.length === 0) {
-    summary.textContent = 'Using channel default languages: none selected';
+    summary.textContent = 'No languages selected yet: click "Languages" to choose which languages to translate into.';
     return;
   }
 
@@ -473,7 +473,7 @@ async function loadTranslateVideos() {
     renderMobileCards(videos);
 
     document.getElementById('translateStatus').textContent =
-      videos.length > 0 ? `${videos.length} video(s) loaded` : 'No data found';
+      videos.length > 0 ? `${videos.length} video(s) loaded` : (result.emptyMessage || 'No data found');
   } catch (err) {
     console.error('[Translate UI] Failed loading translate videos:', err);
     currentVideos = [];
