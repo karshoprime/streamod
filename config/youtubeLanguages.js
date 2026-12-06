@@ -4,6 +4,9 @@
  * `name`      – display name
  * `translate` – the code to send to the translation provider when it differs
  *               from the YouTube code (Google Cloud Translation / OpenAI / Gemini)
+ * `extended`  – extra metadata languages offered by YouTube Studio beyond the
+ *               i18nLanguages list. If YouTube refuses one, the localizations
+ *               are saved again without the extended languages.
  */
 const YOUTUBE_LANGUAGES = [
   { code: 'af', name: 'Afrikaans' },
@@ -88,7 +91,66 @@ const YOUTUBE_LANGUAGES = [
   { code: 'zh-CN', name: 'Chinese (Simplified)', translate: 'zh-CN' },
   { code: 'zh-HK', name: 'Chinese (Hong Kong)', translate: 'zh-TW' },
   { code: 'zh-TW', name: 'Chinese (Traditional)', translate: 'zh-TW' },
-  { code: 'zu', name: 'Zulu' }
+  { code: 'zu', name: 'Zulu' },
+  { code: 'ak', name: 'Akan', extended: true },
+  { code: 'ay', name: 'Aymara', extended: true },
+  { code: 'bho', name: 'Bhojpuri', extended: true },
+  { code: 'bo', name: 'Tibetan', extended: true },
+  { code: 'ceb', name: 'Cebuano', extended: true },
+  { code: 'ckb', name: 'Kurdish (Sorani)', extended: true },
+  { code: 'co', name: 'Corsican', extended: true },
+  { code: 'cy', name: 'Welsh', extended: true },
+  { code: 'doi', name: 'Dogri', extended: true },
+  { code: 'dv', name: 'Divehi', extended: true },
+  { code: 'ee', name: 'Ewe', extended: true },
+  { code: 'eo', name: 'Esperanto', extended: true },
+  { code: 'es-MX', name: 'Spanish (Mexico)', translate: 'es', extended: true },
+  { code: 'fo', name: 'Faroese', extended: true },
+  { code: 'fy', name: 'Western Frisian', extended: true },
+  { code: 'ga', name: 'Irish', extended: true },
+  { code: 'gd', name: 'Scottish Gaelic', extended: true },
+  { code: 'gn', name: 'Guarani', extended: true },
+  { code: 'ha', name: 'Hausa', extended: true },
+  { code: 'haw', name: 'Hawaiian', extended: true },
+  { code: 'hmn', name: 'Hmong', extended: true },
+  { code: 'ht', name: 'Haitian Creole', extended: true },
+  { code: 'ig', name: 'Igbo', extended: true },
+  { code: 'ilo', name: 'Ilocano', extended: true },
+  { code: 'jv', name: 'Javanese', extended: true },
+  { code: 'kri', name: 'Krio', extended: true },
+  { code: 'ku', name: 'Kurdish', extended: true },
+  { code: 'la', name: 'Latin', extended: true },
+  { code: 'lb', name: 'Luxembourgish', extended: true },
+  { code: 'lg', name: 'Ganda', extended: true },
+  { code: 'ln', name: 'Lingala', extended: true },
+  { code: 'lus', name: 'Mizo', extended: true },
+  { code: 'mai', name: 'Maithili', extended: true },
+  { code: 'mg', name: 'Malagasy', extended: true },
+  { code: 'mi', name: 'Maori', extended: true },
+  { code: 'mni-Mtei', name: 'Manipuri (Meitei)', extended: true },
+  { code: 'mt', name: 'Maltese', extended: true },
+  { code: 'ny', name: 'Chichewa', extended: true },
+  { code: 'om', name: 'Oromo', extended: true },
+  { code: 'ps', name: 'Pashto', extended: true },
+  { code: 'qu', name: 'Quechua', extended: true },
+  { code: 'rw', name: 'Kinyarwanda', extended: true },
+  { code: 'sa', name: 'Sanskrit', extended: true },
+  { code: 'sd', name: 'Sindhi', extended: true },
+  { code: 'sm', name: 'Samoan', extended: true },
+  { code: 'sn', name: 'Shona', extended: true },
+  { code: 'so', name: 'Somali', extended: true },
+  { code: 'st', name: 'Sesotho', extended: true },
+  { code: 'su', name: 'Sundanese', extended: true },
+  { code: 'tg', name: 'Tajik', extended: true },
+  { code: 'ti', name: 'Tigrinya', extended: true },
+  { code: 'tk', name: 'Turkmen', extended: true },
+  { code: 'tn', name: 'Tswana', extended: true },
+  { code: 'ts', name: 'Tsonga', extended: true },
+  { code: 'tt', name: 'Tatar', extended: true },
+  { code: 'ug', name: 'Uyghur', extended: true },
+  { code: 'xh', name: 'Xhosa', extended: true },
+  { code: 'yi', name: 'Yiddish', extended: true },
+  { code: 'yo', name: 'Yoruba', extended: true }
 ];
 
 /**
@@ -124,6 +186,11 @@ const LANGUAGE_PRESETS = [
 
 const LANGUAGE_MAP = new Map(YOUTUBE_LANGUAGES.map(l => [l.code, l]));
 
+function isExtendedLanguage(code) {
+  const lang = LANGUAGE_MAP.get(code);
+  return !!(lang && lang.extended);
+}
+
 function isValidLanguage(code) {
   return LANGUAGE_MAP.has(code);
 }
@@ -148,6 +215,7 @@ module.exports = {
   YOUTUBE_LANGUAGES,
   LANGUAGE_PRESETS,
   isValidLanguage,
+  isExtendedLanguage,
   getTranslateCode,
   getLanguageName,
   sanitizeLanguageList

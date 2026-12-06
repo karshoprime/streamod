@@ -5,6 +5,50 @@ const { getTranslateCode, sanitizeLanguageList } = require('../config/youtubeLan
 const YOUTUBE_TITLE_LIMIT = 100;
 const YOUTUBE_DESCRIPTION_LIMIT = 5000;
 
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function cleanTerms(terms) {
+  return [...new Set((Array.isArray(terms) ? terms : [])
+    .map(t => String(t || '').trim())
+    .filter(t => t.length >= 2))]
+    .sort((a, b) => b.length - a.length);
+}
+
+/**
+ * Brings a translated title under `limit` characters while keeping its meaning:
+ * drops trailing " | … / - … / • …" parts first (the usual YouTube "main title |
+ * extra keywords" layout), then trailing hashtags, then cuts at a word boundary.
+ * Never adds an ellipsis.
+ */
+function fitTitle(text, limit) {
+  let title = String(text || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+  if (title.length <= limit) return title;
+
+  const separators = /\s+(?:\||•|·|-|–|—|~|:)\s+/g;
+  let parts = title.split(separators).filter(Boolean);
+  while (parts.length > 1 && title.length > limit) {
+    // Re-split on the original string so the separators that stay are kept.
+    const matches = [...title.matchAll(separators)];
+    const last = matches[matches.length - 1];
+    if (!last) break;
+    title = title.slice(0, last.index).trim();
+    parts = title.split(separators).filter(Boolean);
+  }
+  if (title.length <= limit) return title;
+
+  while (/\s#\S+$/.test(title) && title.length > limit) {
+    title = title.replace(/\s#\S+$/, '').trim();
+  }
+  if (title.length <= limit) return title;
+
+  const cut = title.slice(0, limit);
+  const lastSpace = cut.lastIndexOf(' ');
+  title = (lastSpace > limit * 0.6 ? cut.slice(0, lastSpace) : cut).trim();
+  return title.replace(/[\s,;:|•\-–—]+$/, '').trim();
+}
+
 function truncate(text, limit) {
   if (!text) return '';
   const clean = String(text).replace(/[<>]/g, '');
@@ -68,16 +112,47 @@ function sleep(ms) {
 /* Google Cloud Translation API (v2, API key)                          */
 /* ------------------------------------------------------------------ */
 
-async function translateWithGoogle({ apiKey, title, description, sourceLanguage, targetLanguage }) {
-  const url = `https://translation.googleapis.com/language/translate/v2?key=${encodeURIComponent(apiKey)}`;
+function escapeHtml(text) {
+  return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
 
-  const q = [title || ''];
-  if (description) q.push(description);
+function decodeHtml(text) {
+  return String(text)
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+    .replace(/&#39;|&#x27;/g, "'").replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(Number(n)))
+    .replace(/&amp;/g, '&');
+}
+
+// Wraps protected names in <span translate="no"> so Google leaves them as is.
+function toProtectedHtml(text, terms) {
+  let html = escapeHtml(text || '');
+  for (const term of terms) {
+    const re = new RegExp(escapeRegExp(escapeHtml(term)), 'g');
+    html = html.replace(re, `<span translate="no">${escapeHtml(term)}</span>`);
+  }
+  return html.replace(/\r?\n/g, '<br>');
+}
+
+function fromProtectedHtml(html) {
+  return decodeHtml(
+    String(html || '')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/?span[^>]*>/gi, '')
+  ).replace(/[ \t]+\n/g, '\n');
+}
+
+async function translateWithGoogle({ apiKey, title, description, sourceLanguage, targetLanguage, protectedTerms = [] }) {
+  const url = `https://translation.googleapis.com/language/translate/v2?key=${encodeURIComponent(apiKey)}`;
+  const useHtml = protectedTerms.length > 0;
+
+  const q = [useHtml ? toProtectedHtml(title, protectedTerms) : (title || '')];
+  if (description) q.push(useHtml ? toProtectedHtml(description, protectedTerms) : description);
 
   const body = {
     q,
     target: getTranslateCode(targetLanguage),
-    format: 'text'
+    format: useHtml ? 'html' : 'text'
   };
 
   const source = getTranslateCode(sourceLanguage);
@@ -86,9 +161,10 @@ async function translateWithGoogle({ apiKey, title, description, sourceLanguage,
   const response = await axios.post(url, body, { timeout: 30000 });
   const translations = response.data?.data?.translations || [];
 
+  const read = (t) => (useHtml ? fromProtectedHtml(t || '') : (t || ''));
   return {
-    title: translations[0]?.translatedText || '',
-    description: description ? (translations[1]?.translatedText || '') : ''
+    title: read(translations[0]?.translatedText),
+    description: description ? read(translations[1]?.translatedText) : ''
   };
 }
 
@@ -150,7 +226,10 @@ async function translateWithGemini({ apiKey, model, prompt }) {
   return response.data.candidates?.[0]?.content?.parts?.[0]?.text || '';
 }
 
-function buildPrompt({ title, description, sourceLanguage, targetLanguages, maxTitleLength }) {
+function buildPrompt({ title, description, sourceLanguage, targetLanguages, maxTitleLength, protectedTerms = [] }) {
+  const keep = protectedTerms.length
+    ? `\n- NEVER translate, transliterate or change these names, keep them exactly as written: ${protectedTerms.map(t => `"${t}"`).join(', ')}`
+    : '';
   return `
 Translate the following YouTube metadata.
 
@@ -158,7 +237,8 @@ Rules:
 - Keep meaning natural and human
 - Title MUST be <= ${maxTitleLength} characters
 - If too long → rewrite shorter but keep meaning
-- Keep line breaks, hashtags and URLs in the description
+- Keep emojis in the title and description
+- Keep line breaks, hashtags and URLs in the description${keep}
 - Output JSON only, keys are exactly the target language codes given
 
 Source Language: ${sourceLanguage}
@@ -189,19 +269,40 @@ function parseLlmJson(raw) {
   }
 }
 
-async function translateWithLlm({ user, title, description, sourceLanguage, targetLanguages, maxTitleLength }) {
-  const prompt = buildPrompt({ title, description, sourceLanguage, targetLanguages, maxTitleLength });
-
-  let raw;
+async function callLlm(user, prompt) {
   if (user.ai_provider === 'gemini') {
-    raw = await translateWithGemini({ apiKey: user.ai_api_key, model: user.ai_model, prompt });
-  } else if (user.ai_provider === 'claude') {
-    raw = await translateWithClaude({ apiKey: user.ai_api_key, model: user.ai_model, prompt });
-  } else {
-    raw = await translateWithOpenAI({ apiKey: user.ai_api_key, model: user.ai_model, prompt });
+    return translateWithGemini({ apiKey: user.ai_api_key, model: user.ai_model, prompt });
   }
+  if (user.ai_provider === 'claude') {
+    return translateWithClaude({ apiKey: user.ai_api_key, model: user.ai_model, prompt });
+  }
+  return translateWithOpenAI({ apiKey: user.ai_api_key, model: user.ai_model, prompt });
+}
 
-  return parseLlmJson(raw);
+/**
+ * Asks the LLM to rewrite an over-long translated title so it fits, without
+ * changing its meaning. Returns null when it cannot.
+ */
+async function shortenTitleWithLlm({ user, title, language, maxTitleLength, protectedTerms }) {
+  const keep = protectedTerms.length
+    ? ` Keep these names exactly as written: ${protectedTerms.map(t => `"${t}"`).join(', ')}.`
+    : '';
+  const prompt = `Rewrite this YouTube title in the same language (${language}) so it is at most ${maxTitleLength - 5} characters long. Keep the same meaning and keep its emojis; drop only filler words or less important extra keywords.${keep} Reply with the new title only, no quotes, no explanation.
+
+Title: ${title}`;
+  try {
+    const raw = await callLlm(user, prompt);
+    const shorter = String(raw || '').split('\n').map(l => l.trim()).find(Boolean) || '';
+    return shorter.replace(/^["'“”]+|["'“”]+$/g, '').trim() || null;
+  } catch (err) {
+    console.warn(`[Translate] Could not shorten ${language} title: ${err.response?.data?.error?.message || err.message}`);
+    return null;
+  }
+}
+
+async function translateWithLlm({ user, title, description, sourceLanguage, targetLanguages, maxTitleLength, protectedTerms }) {
+  const prompt = buildPrompt({ title, description, sourceLanguage, targetLanguages, maxTitleLength, protectedTerms });
+  return parseLlmJson(await callLlm(user, prompt));
 }
 
 /* ------------------------------------------------------------------ */
@@ -220,9 +321,11 @@ async function translateMetadata({
   targetLanguages = [],
   maxTitleLength = YOUTUBE_TITLE_LIMIT,
   user,
-  onProgress
+  onProgress,
+  protectedTerms = []
 }) {
   const languages = sanitizeLanguageList(targetLanguages).filter(code => code !== sourceLanguage);
+  const terms = cleanTerms(protectedTerms);
   const result = {};
 
   if (!user || !user.ai_api_key) {
@@ -240,7 +343,7 @@ async function translateMetadata({
 
   for (let i = 0; i < languages.length; i++) {
     const lang = languages[i];
-    const key = cacheKey({ provider, model, sourceLanguage, targetLanguage: lang, titleLimit, title, description });
+    const key = cacheKey({ provider, model: `${model}|v2|${terms.join('\u0001')}`, sourceLanguage, targetLanguage: lang, titleLimit, title, description });
     const cached = await cacheGet(key);
     if (cached && cached.title) {
       result[lang] = { title: cached.title, description: cached.description || '' };
@@ -262,7 +365,8 @@ async function translateMetadata({
           title,
           description,
           sourceLanguage,
-          targetLanguage: lang
+          targetLanguage: lang,
+          protectedTerms: terms
         });
       } else {
         // LLMs are rate limited – pace the calls a little.
@@ -273,14 +377,28 @@ async function translateMetadata({
           description,
           sourceLanguage,
           targetLanguages: [lang],
-          maxTitleLength: titleLimit
+          maxTitleLength: titleLimit,
+          protectedTerms: terms
         });
         translated = parsed[lang] || parsed[getTranslateCode(lang)] || null;
+
+        if (translated && translated.title && String(translated.title).length > titleLimit) {
+          const shorter = await shortenTitleWithLlm({ user, title: translated.title, language: lang, maxTitleLength: titleLimit, protectedTerms: terms });
+          if (shorter && shorter.length <= titleLimit) {
+            console.log(`[Translate] ${lang} title shortened ${String(translated.title).length} → ${shorter.length} chars`);
+            translated.title = shorter;
+          }
+        }
       }
 
       if (translated && translated.title) {
+        if (String(translated.title).length > titleLimit) {
+          const fitted = fitTitle(translated.title, titleLimit);
+          console.log(`[Translate] ${lang} title trimmed ${String(translated.title).length} → ${fitted.length} chars`);
+          translated.title = fitted;
+        }
         result[lang] = {
-          title: truncate(translated.title, titleLimit),
+          title: fitTitle(translated.title, titleLimit),
           description: truncate(translated.description || '', YOUTUBE_DESCRIPTION_LIMIT)
         };
         await cachePut(key, lang, result[lang]);
@@ -324,6 +442,7 @@ async function testTranslationProvider(user) {
 }
 
 module.exports = {
+  fitTitle,
   translateMetadata,
   buildLocalizedMetadata,
   testTranslationProvider,

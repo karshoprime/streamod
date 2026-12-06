@@ -15,7 +15,7 @@ const {
   AD_BREAK_DURATIONS
 } = require('./adSettings');
 const { translateMetadata } = require('./translationService');
-const { sanitizeLanguageList } = require('../config/youtubeLanguages');
+const { sanitizeLanguageList, isExtendedLanguage } = require('../config/youtubeLanguages');
 const notificationService = require('./notificationService');
 
 function isInvalidGrantError(error) {
@@ -327,9 +327,42 @@ async function insertAdBreak(youtube, broadcastId, durationSecs = 60) {
  * Translates title/description and writes them as YouTube localizations.
  * Returns the localizations object that was applied (may be empty).
  */
-async function applyBroadcastLocalizations(youtube, videoId, { user, title, description, sourceLanguage, targetLanguages, maxTitleLength }) {
+/**
+ * Saves localizations on a video. If YouTube refuses the set (usually one of the
+ * extra Studio-only language codes), saves it again without those languages.
+ */
+async function saveLocalizations(youtube, videoId, localizations) {
+  try {
+    await youtube.videos.update({
+      part: 'localizations',
+      requestBody: { id: videoId, localizations }
+    });
+    return localizations;
+  } catch (error) {
+    const status = error.response?.status || error.code;
+    const extended = Object.keys(localizations).filter(isExtendedLanguage);
+    if (Number(status) !== 400 || !extended.length) throw error;
+    console.warn(`[YouTubeService] YouTube refused localizations for ${videoId} (${error.message}); retrying without: ${extended.join(', ')}`);
+    const reduced = Object.fromEntries(Object.entries(localizations).filter(([code]) => !isExtendedLanguage(code)));
+    if (!Object.keys(reduced).length) throw error;
+    await youtube.videos.update({
+      part: 'localizations',
+      requestBody: { id: videoId, localizations: reduced }
+    });
+    return reduced;
+  }
+}
+
+async function applyBroadcastLocalizations(youtube, videoId, { user, title, description, sourceLanguage, targetLanguages, maxTitleLength, channelName }) {
   const languages = sanitizeLanguageList(targetLanguages).filter(code => code !== sourceLanguage);
   if (!languages.length) return {};
+
+  // defaultLanguage must be set before localizations are accepted by YouTube.
+  const videoResponse = await youtube.videos.list({ part: 'snippet', id: videoId });
+  const snippet = videoResponse.data.items?.[0]?.snippet;
+
+  // The channel's name is never translated.
+  const protectedTerms = [snippet?.channelTitle, channelName].filter(Boolean);
 
   const localizations = await translateMetadata({
     title,
@@ -337,7 +370,8 @@ async function applyBroadcastLocalizations(youtube, videoId, { user, title, desc
     sourceLanguage: sourceLanguage || 'en',
     targetLanguages: languages,
     maxTitleLength: maxTitleLength || 100,
-    user
+    user,
+    protectedTerms
   });
 
   if (!Object.keys(localizations).length) {
@@ -345,9 +379,6 @@ async function applyBroadcastLocalizations(youtube, videoId, { user, title, desc
     return {};
   }
 
-  // defaultLanguage must be set before localizations are accepted by YouTube.
-  const videoResponse = await youtube.videos.list({ part: 'snippet', id: videoId });
-  const snippet = videoResponse.data.items?.[0]?.snippet;
   if (snippet && snippet.defaultLanguage !== (sourceLanguage || 'en')) {
     await youtube.videos.update({
       part: 'snippet',
@@ -365,13 +396,10 @@ async function applyBroadcastLocalizations(youtube, videoId, { user, title, desc
     });
   }
 
-  await youtube.videos.update({
-    part: 'localizations',
-    requestBody: { id: videoId, localizations }
-  });
+  const saved = await saveLocalizations(youtube, videoId, localizations);
 
-  console.log(`[YouTubeService] Applied ${Object.keys(localizations).length} localization(s) to ${videoId}`);
-  return localizations;
+  console.log(`[YouTubeService] Applied ${Object.keys(saved).length} localization(s) to ${videoId}`);
+  return saved;
 }
 
 /**
@@ -926,6 +954,7 @@ module.exports = {
   getYouTubeClientForStream,
   getBroadcastMonetization,
   syncBroadcastMonetization,
+  saveLocalizations,
   discardUnusedBroadcast,
   handleYouTubeAuthError,
   isInvalidGrantError,

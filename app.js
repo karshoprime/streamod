@@ -5936,6 +5936,7 @@ app.post('/api/translate/video', isAuthenticated, async (req, res) => {
       targetLanguages: missingLanguages,
       maxTitleLength,
       user,
+      protectedTerms: [video.snippet?.channelTitle, selectedChannel.channel_name].filter(Boolean),
       onProgress: (p) => console.log(`[Translate Video] ${p.index}/${p.total} ${p.language} ${p.ok ? 'ok' : 'failed'}`)
     });
 
@@ -5958,18 +5959,12 @@ app.post('/api/translate/video', isAuthenticated, async (req, res) => {
       }
     });
 
-    await youtube.videos.update({
-      part: ['localizations'],
-      requestBody: {
-        id: videoId,
-        localizations
-      }
-    });
+    const savedLocalizations = await require('./services/youtubeService').saveLocalizations(youtube, videoId, localizations);
 
     return res.json({
       success: true,
       message: 'Video translated successfully',
-      localizationCount: Object.keys(localizations).length,
+      localizationCount: Object.keys(savedLocalizations).length,
       addedLanguages: Object.keys(generated).length,
       failedLanguages: missingLanguages.filter(l => !generated[l]),
       skipped: false
