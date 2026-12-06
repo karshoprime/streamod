@@ -5872,10 +5872,10 @@ app.get('/api/translate/videos', isAuthenticated, async (req, res) => {
 
     const emptyMessage = videos.length ? null : ({
       regular: scannedUploads
-        ? `No regular videos in the latest ${scannedUploads} uploads (only live streams).`
+        ? `No videos in the latest ${scannedUploads} uploads (only live streams).`
         : 'This channel has no uploaded videos.',
-      live: 'No live or scheduled broadcasts right now.',
-      afterlive: 'No finished live streams found.'
+      live: 'Nothing is live or scheduled right now.',
+      afterlive: 'No past live streams found.'
     })[selectedTab];
 
     videos.sort((a, b) => new Date(b.uploadDate || 0) - new Date(a.uploadDate || 0));

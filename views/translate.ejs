@@ -23,30 +23,32 @@
     <div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
       <div>
         <label class="block text-sm font-medium text-gray-300 mb-2">Channel</label>
-        <select id="channelSelect"
-          class="w-full px-4 py-2.5 rounded-lg bg-dark-900 border border-gray-700 text-white focus:outline-none focus:ring-1 focus:ring-primary">
+        <select id="channelSelect" class="hidden" aria-hidden="true" tabindex="-1">
           <% youtubeChannels.forEach(channel => { %>
-            <option value="<%= channel.id %>"><%= channel.channel_name %></option>
+            <option value="<%= channel.id %>" data-thumb="<%= channel.channel_thumbnail || '' %>"><%= channel.channel_name %></option>
           <% }) %>
         </select>
+        <div class="relative" id="channelPicker">
+          <button type="button" id="channelPickerButton" onclick="toggleChannelPicker()"
+            class="w-full h-11 flex items-center gap-3 pl-2 pr-3 rounded-lg bg-dark-900 border border-gray-700 hover:border-gray-500 text-white text-left transition-colors focus:outline-none focus:ring-1 focus:ring-primary">
+            <span id="channelPickerAvatar" class="w-7 h-7 rounded-full bg-gray-700 flex items-center justify-center overflow-hidden shrink-0"><i class="ti ti-brand-youtube text-gray-300 text-sm"></i></span>
+            <span id="channelPickerLabel" class="flex-1 truncate text-sm font-medium">Select channel</span>
+            <i class="ti ti-chevron-down text-gray-400 text-sm transition-transform" id="channelPickerChevron"></i>
+          </button>
+          <div id="channelPickerMenu"
+            class="hidden absolute z-30 mt-1 w-full max-h-72 overflow-y-auto rounded-lg bg-dark-800 border border-gray-700 shadow-xl py-1">
+          </div>
+        </div>
       </div>
 
       <div class="xl:col-span-2 flex flex-col justify-end">
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-2 xl:h-11 items-center">
           <button
             type="button"
             onclick="switchTab('regular')"
             id="tab-regular"
             class="px-4 py-2 text-sm rounded-lg bg-primary text-white transition-colors">
-            Regular
-          </button>
-
-          <button
-            type="button"
-            onclick="switchTab('live')"
-            id="tab-live"
-            class="px-4 py-2 text-sm rounded-lg bg-gray-700 text-gray-300 hover:bg-gray-600 transition-colors">
-            Live
+            Videos
           </button>
 
           <button
@@ -54,7 +56,16 @@
             onclick="switchTab('afterlive')"
             id="tab-afterlive"
             class="px-4 py-2 text-sm rounded-lg bg-gray-700 text-gray-300 hover:bg-gray-600 transition-colors">
-            Afterlive
+            Live
+          </button>
+
+          <button
+            type="button"
+            onclick="switchTab('live')"
+            id="tab-live"
+            class="px-4 py-2 text-sm rounded-lg bg-gray-700 text-gray-300 hover:bg-gray-600 transition-colors inline-flex items-center gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-red-500"></span>
+            Live now
           </button>
 
           <button
@@ -192,7 +203,7 @@ function switchTab(tab) {
   const idleClass = 'px-4 py-2 text-sm rounded-lg bg-gray-700 text-gray-300 hover:bg-gray-600 transition-colors';
   ['regular', 'live', 'afterlive'].forEach(name => {
     const btn = document.getElementById(`tab-${name}`);
-    if (btn) btn.className = name === tab ? activeClass : idleClass;
+    if (btn) btn.className = (name === tab ? activeClass : idleClass) + ' inline-flex items-center gap-1.5';
   });
 
   loadTranslateVideos();
@@ -429,6 +440,58 @@ function renderMobileCards(videos) {
   `).join('');
 }
 
+function renderChannelPicker() {
+  const select = document.getElementById('channelSelect');
+  const menu = document.getElementById('channelPickerMenu');
+  if (!select || !menu) return;
+  const avatar = (thumb, size) => thumb
+    ? `<img src="${escapeTranslateHtml(thumb)}" alt="" class="w-${size} h-${size} rounded-full object-cover" referrerpolicy="no-referrer" onerror="this.style.display='none'">`
+    : '<i class="ti ti-brand-youtube text-gray-300 text-sm"></i>';
+
+  menu.innerHTML = [...select.options].map(opt => {
+    const active = opt.value === select.value;
+    return `<button type="button" data-value="${escapeTranslateHtml(opt.value)}"
+      class="channel-option w-full flex items-center gap-3 px-3 py-2 text-left text-sm ${active ? 'bg-primary/20 text-white' : 'text-gray-200 hover:bg-gray-700'}">
+      <span class="w-7 h-7 rounded-full bg-gray-700 flex items-center justify-center overflow-hidden shrink-0">${avatar(opt.dataset.thumb, 7)}</span>
+      <span class="flex-1 truncate">${escapeTranslateHtml(opt.textContent.trim())}</span>
+      ${active ? '<i class="ti ti-check text-primary"></i>' : ''}
+    </button>`;
+  }).join('') || '<div class="px-3 py-2 text-sm text-gray-500">No channels connected</div>';
+
+  menu.querySelectorAll('.channel-option').forEach(btn => {
+    btn.addEventListener('click', () => {
+      closeChannelPicker();
+      if (select.value === btn.dataset.value) return;
+      select.value = btn.dataset.value;
+      select.dispatchEvent(new Event('change'));
+      renderChannelPicker();
+    });
+  });
+
+  const current = select.options[select.selectedIndex];
+  document.getElementById('channelPickerLabel').textContent = current ? current.textContent.trim() : 'Select channel';
+  document.getElementById('channelPickerAvatar').innerHTML = avatar(current?.dataset.thumb, 7);
+}
+
+function toggleChannelPicker() {
+  const menu = document.getElementById('channelPickerMenu');
+  const open = menu.classList.contains('hidden');
+  menu.classList.toggle('hidden', !open);
+  document.getElementById('channelPickerChevron').classList.toggle('rotate-180', open);
+}
+
+function closeChannelPicker() {
+  document.getElementById('channelPickerMenu')?.classList.add('hidden');
+  document.getElementById('channelPickerChevron')?.classList.remove('rotate-180');
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#channelPicker')) closeChannelPicker();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeChannelPicker();
+});
+
 function escapeTranslateHtml(text) {
   return String(text).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
@@ -596,6 +659,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (channelSelect.options.length > 0) {
       channelSelect.selectedIndex = 0;
     }
+    renderChannelPicker();
   }
 
   await loadChannelLanguageSettings();
