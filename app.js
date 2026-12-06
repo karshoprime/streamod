@@ -5716,11 +5716,12 @@ app.get('/api/translate/videos', isAuthenticated, async (req, res) => {
 
     const listBroadcasts = (broadcastStatus) => collectIds(
       `${broadcastStatus} broadcasts`,
+      // broadcastStatus already limits the list to the authorised channel;
+      // YouTube rejects it combined with mine=true.
       (pageToken) => youtube.liveBroadcasts.list({
         part: ['id'],
         broadcastStatus,
         broadcastType: 'all',
-        mine: true,
         maxResults: 50,
         pageToken
       }),
