@@ -1,4 +1,5 @@
 const axios = require('axios');
+const crypto = require('crypto');
 const { getTranslateCode, sanitizeLanguageList } = require('../config/youtubeLanguages');
 
 const YOUTUBE_TITLE_LIMIT = 100;
@@ -12,6 +13,51 @@ function truncate(text, limit) {
   const cut = clean.slice(0, limit - 1);
   const lastSpace = cut.lastIndexOf(' ');
   return (lastSpace > limit * 0.6 ? cut.slice(0, lastSpace) : cut).trim() + '…';
+}
+
+/* ------------------------------------------------------------------ */
+/* Translation cache                                                    */
+/* ------------------------------------------------------------------ */
+// Every new broadcast used to translate its whole title + description into
+// every selected language again, although rotations and repeating streams send
+// the exact same text every day. Results are now saved and reused, so only new
+// or changed text reaches the paid translation API.
+
+function getDb() {
+  try {
+    return require('../db/database').db;
+  } catch (err) {
+    return null;
+  }
+}
+
+function cacheKey({ provider, model, sourceLanguage, targetLanguage, titleLimit, title, description }) {
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify([provider, model || '', sourceLanguage || '', targetLanguage, titleLimit, title || '', description || '']))
+    .digest('hex');
+}
+
+function cacheGet(key) {
+  const db = getDb();
+  if (!db) return Promise.resolve(null);
+  return new Promise(resolve => {
+    db.get('SELECT title, description FROM translation_cache WHERE cache_key = ?', [key], (err, row) => {
+      resolve(err ? null : row || null);
+    });
+  });
+}
+
+function cachePut(key, targetLanguage, value) {
+  const db = getDb();
+  if (!db) return Promise.resolve();
+  return new Promise(resolve => {
+    db.run(
+      'INSERT OR REPLACE INTO translation_cache (cache_key, target_language, title, description) VALUES (?, ?, ?, ?)',
+      [key, targetLanguage, value.title, value.description],
+      () => resolve()
+    );
+  });
 }
 
 function sleep(ms) {
@@ -158,11 +204,28 @@ async function translateMetadata({
 
   const titleLimit = Math.min(parseInt(maxTitleLength, 10) || YOUTUBE_TITLE_LIMIT, YOUTUBE_TITLE_LIMIT);
   const provider = user.ai_provider || 'openai';
+  const model = provider === 'google' ? '' : (user.ai_model || '');
+  let cacheHits = 0;
+  let charsSent = 0;
+  let paidCalls = 0;
 
   for (let i = 0; i < languages.length; i++) {
     const lang = languages[i];
+    const key = cacheKey({ provider, model, sourceLanguage, targetLanguage: lang, titleLimit, title, description });
+    const cached = await cacheGet(key);
+    if (cached && cached.title) {
+      result[lang] = { title: cached.title, description: cached.description || '' };
+      cacheHits++;
+      if (typeof onProgress === 'function') {
+        onProgress({ index: i + 1, total: languages.length, language: lang, ok: true, cached: true });
+      }
+      continue;
+    }
+
     try {
       let translated;
+      paidCalls++;
+      charsSent += String(title || '').length + String(description || '').length;
 
       if (provider === 'google') {
         translated = await translateWithGoogle({
@@ -191,6 +254,7 @@ async function translateMetadata({
           title: truncate(translated.title, titleLimit),
           description: truncate(translated.description || '', YOUTUBE_DESCRIPTION_LIMIT)
         };
+        await cachePut(key, lang, result[lang]);
       } else {
         console.warn(`[Translate] Empty result for ${lang}`);
       }
@@ -204,6 +268,7 @@ async function translateMetadata({
     }
   }
 
+  console.log(`[Translate] "${String(title).slice(0, 40)}": ${languages.length} language(s), ${cacheHits} from cache, ${paidCalls} sent to ${provider} (~${charsSent} chars)`);
   return result;
 }
 

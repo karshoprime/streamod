@@ -457,6 +457,20 @@ function createTables() {
         });
       });
 
+      // Saved translations, so the same title/description is never paid for twice
+      // (rotations and repeating streams send identical text every day).
+      db.run(`CREATE TABLE IF NOT EXISTS translation_cache (
+        cache_key TEXT PRIMARY KEY,
+        target_language TEXT,
+        title TEXT,
+        description TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )`, (err) => {
+        if (err && !err.message.includes('already exists')) {
+          console.error('Error creating translation_cache table:', err.message);
+        }
+      });
+
       db.run(`CREATE TABLE IF NOT EXISTS app_settings (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         setting_key TEXT UNIQUE NOT NULL,
