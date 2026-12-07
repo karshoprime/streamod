@@ -84,6 +84,17 @@ function getRetryDelay(retryCount) {
 // supported by the bitstream filter 'aac_adtstoasc'") and retry forever, so
 // YouTube never received any data. Probe first: keep the cheap copy path for AAC,
 // and re-encode ONLY the audio to AAC otherwise (video stays codec-copy).
+async function videoHasAudioTrack(filePath) {
+  if (!filePath) return true;
+  try {
+    const { getAudioInfo } = require('./audioConverter');
+    const info = await getAudioInfo(filePath);
+    return !!info.codec;
+  } catch (e) {
+    return true; // can't probe - keep the normal mix
+  }
+}
+
 async function allAudioIsAac(filePaths) {
   let getAudioInfo;
   try {
@@ -274,7 +285,16 @@ async function buildFFmpegArgsForPlaylist(stream, playlist) {
   const audioGain = clampGain(playlist.playlist_audio_gain);
   // Mixed audio always has to be re-encoded (it's the output of a filter, not a
   // passthrough stream), even when video itself stays codec-copy.
-  const mixFilterComplex = `[0:a]volume=${videoGain}[va];[1:a]volume=${audioGain}[aa];[va][aa]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]`;
+  let mixFilterComplex = `[0:a]volume=${videoGain}[va];[1:a]volume=${audioGain}[aa];[va][aa]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]`;
+
+  // A video without its own audio track has nothing to mix: [0:a] would match no
+  // stream and FFmpeg exits at once, retrying forever. Use the playlist audio
+  // alone in that case. The concat demuxer takes its stream layout from the
+  // first file, so that is the one that decides.
+  if (isMixMode && !(await videoHasAudioTrack(videoPaths[0]))) {
+    addStreamLog(stream.id, 'Video has no audio track - mix mode uses the playlist audio only');
+    mixFilterComplex = `[1:a]volume=${audioGain}[aout]`;
+  }
 
   if (!stream.use_advanced_settings) {
     await checkCopyModeVideo(stream.id, videoPaths);
