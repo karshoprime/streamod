@@ -167,14 +167,17 @@
       <input type="text" id="languageSearch" placeholder="Search languages…" oninput="filterLanguages()"
         class="w-full px-4 py-2 rounded-lg bg-dark-900 border border-gray-700 text-white text-sm focus:outline-none focus:ring-1 focus:ring-primary">
 
-      <div id="languageCheckboxes" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2">
+      <div class="max-h-[50vh] overflow-y-auto pr-1"><div id="languageCheckboxes" class="columns-2 sm:columns-3 md:columns-4 lg:columns-5 gap-2">
         <% languages.forEach(lang => { %>
-          <label class="lang-item flex items-center gap-2 px-3 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-xs text-gray-200 cursor-pointer transition-colors" data-lang-name="<%= lang.name.toLowerCase() %> <%= lang.code.toLowerCase() %>">
-            <input type="checkbox" value="<%= lang.code %>" class="accent-blue-500" onchange="updateSelectedCount()">
-            <span class="truncate"><%= lang.name %> (<%= lang.code %>)</span>
-          </label>
+          <div class="lang-item break-inside-avoid mb-2 flex items-center gap-1 pl-3 pr-1.5 py-2 bg-gray-700 hover:bg-gray-600 rounded-lg text-xs text-gray-200 transition-colors" data-lang-name="<%= lang.name.toLowerCase() %> <%= lang.code.toLowerCase() %>">
+            <label class="flex items-center gap-2 flex-1 min-w-0 cursor-pointer">
+              <input type="checkbox" value="<%= lang.code %>" class="accent-blue-500" onchange="updateSelectedCount()">
+              <span class="truncate"><%= lang.name %> (<%= lang.code %>)</span>
+            </label>
+            <button type="button" data-fav-code="<%= lang.code %>" class="lang-fav group shrink-0 p-0.5 rounded hover:bg-gray-500/60" title="Add to favorites"><i class="ti ti-star text-gray-500"></i></button>
+          </div>
         <% }) %>
-      </div>
+      </div></div>
       <div id="languageSelectedCount" class="text-xs text-gray-500">0 selected</div>
     </div>
 
@@ -215,11 +218,22 @@ function getSelectedLanguages() {
 }
 
 const LANGUAGE_PRESETS = <%- JSON.stringify(presets) %>;
+const INITIAL_FAVORITE_LANGUAGES = <%- JSON.stringify(typeof favoriteLanguages !== 'undefined' ? favoriteLanguages : []) %>;
+
+// Stars in the language modal use the shared favorites helper (monetization-panel.js).
+function initLanguageFavorites() {
+  if (!window.StreamodLang) { setTimeout(initLanguageFavorites, 100); return; }
+  if (!window.StreamodLang.favorites) window.StreamodLang.setFavorites(INITIAL_FAVORITE_LANGUAGES);
+  window.StreamodLang.bindStars(document.getElementById('languageCheckboxes'));
+}
+document.addEventListener('DOMContentLoaded', initLanguageFavorites);
 
 function applyLanguagePreset(key) {
   const preset = LANGUAGE_PRESETS.find(p => p.key === key);
   if (!preset) return;
-  const codes = new Set(preset.codes);
+  const codes = new Set(key === 'favorites' && window.StreamodLang && window.StreamodLang.favorites
+    ? [...window.StreamodLang.favorites]
+    : preset.codes);
   document.querySelectorAll('#languageCheckboxes input').forEach(cb => cb.checked = codes.has(cb.value));
   updateSelectedCount();
 }

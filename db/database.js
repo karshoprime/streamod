@@ -405,6 +405,8 @@ function createTables() {
       // a fresh install gets them too.
       const extraColumns = [
         ['users', 'ai_provider', 'TEXT'],
+        // --- Languages the user starred in the language pickers (JSON array).
+        ['users', 'favorite_languages', 'TEXT'],
         ['users', 'ai_model', 'TEXT'],
         ['users', 'ai_api_key', 'TEXT'],
         ['youtube_channels', 'auth_status', "TEXT DEFAULT 'connected'"],

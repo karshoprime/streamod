@@ -158,9 +158,10 @@ const YOUTUBE_LANGUAGES = [
  */
 const LANGUAGE_PRESETS = [
   {
-    key: 'top10',
-    name: 'Top 10 global',
-    codes: ['en', 'es', 'pt', 'hi', 'ar', 'id', 'ru', 'ja', 'de', 'fr']
+    // Filled per user from their starred languages (see presetsForFavorites).
+    key: 'favorites',
+    name: '★ Favorites',
+    codes: []
   },
   {
     key: 'asia',
@@ -185,6 +186,12 @@ const LANGUAGE_PRESETS = [
 ];
 
 const LANGUAGE_MAP = new Map(YOUTUBE_LANGUAGES.map(l => [l.code, l]));
+
+/** The presets with the user's starred languages put into "Favorites". */
+function presetsForFavorites(favorites) {
+  const codes = sanitizeLanguageList(favorites || []);
+  return LANGUAGE_PRESETS.map(p => (p.key === 'favorites' ? { ...p, codes } : p));
+}
 
 function isExtendedLanguage(code) {
   const lang = LANGUAGE_MAP.get(code);
@@ -216,6 +223,7 @@ module.exports = {
   LANGUAGE_PRESETS,
   isValidLanguage,
   isExtendedLanguage,
+  presetsForFavorites,
   getTranslateCode,
   getLanguageName,
   sanitizeLanguageList

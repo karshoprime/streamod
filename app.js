@@ -1857,9 +1857,36 @@ app.post('/api/notification-settings/test', isAdmin, async (req, res) => {
   }
 });
 
-app.get('/api/languages', isAuthenticated, (req, res) => {
-  const { YOUTUBE_LANGUAGES, LANGUAGE_PRESETS } = require('./config/youtubeLanguages');
-  res.json({ success: true, languages: YOUTUBE_LANGUAGES, presets: LANGUAGE_PRESETS });
+// Starred languages, per user (users.favorite_languages, JSON array).
+function getFavoriteLanguages(userId) {
+  const { db } = require('./db/database');
+  return new Promise(resolve => {
+    db.get('SELECT favorite_languages FROM users WHERE id = ?', [userId], (err, row) => {
+      if (err || !row || !row.favorite_languages) return resolve([]);
+      try {
+        const list = JSON.parse(row.favorite_languages);
+        resolve(Array.isArray(list) ? list : []);
+      } catch (e) {
+        resolve([]);
+      }
+    });
+  });
+}
+
+app.get('/api/languages', isAuthenticated, async (req, res) => {
+  const { YOUTUBE_LANGUAGES, presetsForFavorites } = require('./config/youtubeLanguages');
+  const favorites = await getFavoriteLanguages(req.session.userId);
+  res.json({ success: true, languages: YOUTUBE_LANGUAGES, presets: presetsForFavorites(favorites), favorites });
+});
+
+app.put('/api/languages/favorites', isAuthenticated, (req, res) => {
+  const { sanitizeLanguageList } = require('./config/youtubeLanguages');
+  const { db } = require('./db/database');
+  const favorites = sanitizeLanguageList(Array.isArray(req.body.favorites) ? req.body.favorites : []);
+  db.run('UPDATE users SET favorite_languages = ? WHERE id = ?', [JSON.stringify(favorites), req.session.userId], (err) => {
+    if (err) return res.status(500).json({ success: false, error: 'Could not save favorite languages' });
+    res.json({ success: true, favorites });
+  });
 });
 
 app.post('/settings/integrations/gdrive', isAuthenticated, [
@@ -5632,14 +5659,16 @@ app.get('/translate', isAuthenticated, async (req, res) => {
     const YoutubeChannel = require('./models/YoutubeChannel');
     const youtubeChannels = await YoutubeChannel.findAll(req.session.userId);
 
-    const { YOUTUBE_LANGUAGES, LANGUAGE_PRESETS } = require('./config/youtubeLanguages');
+    const { YOUTUBE_LANGUAGES, presetsForFavorites } = require('./config/youtubeLanguages');
+    const favoriteLanguages = await getFavoriteLanguages(req.session.userId);
     res.render('translate', {
       title: 'Translate',
       active: 'translate',
       user: req.session.user,
       youtubeChannels,
       languages: YOUTUBE_LANGUAGES,
-      presets: LANGUAGE_PRESETS
+      presets: presetsForFavorites(favoriteLanguages),
+      favoriteLanguages
     });
   } catch (error) {
     console.error('Translate page error:', error);

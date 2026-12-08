@@ -234,8 +234,63 @@
       if (languageCache) return languageCache;
       const res = await fetch('/api/languages');
       const data = await res.json();
-      languageCache = { languages: data.languages || [], presets: data.presets || [] };
+      languageCache = { languages: data.languages || [], presets: data.presets || [], favorites: data.favorites || [] };
       return languageCache;
+    },
+
+    /* ---- favorites (starred languages, saved per user) ---- */
+    favorites: null,
+
+    setFavorites(list) {
+      StreamodLang.favorites = new Set(list || []);
+      if (languageCache) {
+        languageCache.favorites = [...StreamodLang.favorites];
+        const fav = languageCache.presets.find(pr => pr.key === 'favorites');
+        if (fav) fav.codes = [...StreamodLang.favorites];
+      }
+      document.querySelectorAll('[data-fav-code]').forEach(btn => StreamodLang.paintStar(btn));
+    },
+
+    paintStar(btn) {
+      const on = !!(StreamodLang.favorites && StreamodLang.favorites.has(btn.dataset.favCode));
+      btn.innerHTML = on ? '<i class="ti ti-star-filled text-yellow-400"></i>' : '<i class="ti ti-star text-gray-500 group-hover:text-gray-300"></i>';
+      btn.title = on ? 'Remove from favorites' : 'Add to favorites';
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    },
+
+    starButton(code) {
+      return `<button type="button" data-fav-code="${code}" class="lang-fav group shrink-0 p-0.5 rounded hover:bg-gray-600/60 text-xs" title="Add to favorites"><i class="ti ti-star text-gray-500"></i></button>`;
+    },
+
+    async toggleFavorite(code) {
+      const next = new Set(StreamodLang.favorites || []);
+      if (next.has(code)) next.delete(code); else next.add(code);
+      StreamodLang.setFavorites([...next]);
+      try {
+        const res = await fetch('/api/languages/favorites', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ favorites: [...next] })
+        });
+        const data = await res.json();
+        if (data.success) StreamodLang.setFavorites(data.favorites);
+      } catch (e) {
+        console.error('Could not save favorite languages:', e);
+      }
+    },
+
+    /** Wires every star button inside `root` (one click handler per root). */
+    bindStars(root) {
+      if (!root || root.dataset.favBound) return;
+      root.dataset.favBound = '1';
+      root.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-fav-code]');
+        if (!btn || !root.contains(btn)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        StreamodLang.toggleFavorite(btn.dataset.favCode);
+      });
+      root.querySelectorAll('[data-fav-code]').forEach(btn => StreamodLang.paintStar(btn));
     },
 
     /**
@@ -244,7 +299,8 @@
     async render(container, prefix, opts) {
       const el = typeof container === 'string' ? document.getElementById(container) : container;
       if (!el) return;
-      const { languages, presets } = await StreamodLang.load();
+      const { languages, presets, favorites } = await StreamodLang.load();
+      if (!StreamodLang.favorites) StreamodLang.favorites = new Set(favorites || []);
       const o = Object.assign({ selected: [], sourceLanguage: 'en', showSource: true, enabled: null, title: 'Translate title & description' }, opts || {});
       const selected = new Set(o.selected || []);
       const enabled = o.enabled === null ? selected.size > 0 : !!o.enabled;
@@ -285,13 +341,16 @@
               <button type="button" data-lang-clear class="px-2.5 py-1 rounded-md bg-gray-800 hover:bg-gray-700 text-[11px] text-gray-400 ml-auto">Clear</button>
             </div>
 
-            <div id="${p}LangGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5 max-h-56 overflow-y-auto pr-1">
+            <div class="max-h-56 overflow-y-auto pr-1"><div id="${p}LangGrid" class="columns-2 sm:columns-3 lg:columns-4 gap-1.5">
               ${languages.map(l => `
-                <label class="lang-item flex items-center gap-2 px-2 py-1.5 rounded-md bg-dark-900 hover:bg-gray-700 text-xs text-gray-200 cursor-pointer" data-lang-name="${esc(l.name.toLowerCase())} ${l.code.toLowerCase()}">
-                  <input type="checkbox" value="${l.code}" class="accent-blue-500 lang-cb" ${selected.has(l.code) ? 'checked' : ''}>
-                  <span class="truncate">${esc(l.name)} <span class="text-gray-500">(${l.code})</span></span>
-                </label>`).join('')}
-            </div>
+                <div class="lang-item break-inside-avoid mb-1.5 flex items-center gap-1 pl-2 pr-1 py-1.5 rounded-md bg-dark-900 hover:bg-gray-700 text-xs text-gray-200" data-lang-name="${esc(l.name.toLowerCase())} ${l.code.toLowerCase()}">
+                  <label class="flex items-center gap-2 flex-1 min-w-0 cursor-pointer">
+                    <input type="checkbox" value="${l.code}" class="accent-blue-500 lang-cb" ${selected.has(l.code) ? 'checked' : ''}>
+                    <span class="truncate">${esc(l.name)} <span class="text-gray-500">(${l.code})</span></span>
+                  </label>
+                  ${StreamodLang.starButton(l.code)}
+                </div>`).join('')}
+            </div></div>
 
             <div id="${p}LangSummary" class="text-xs text-gray-400"></div>
           </div>
@@ -325,6 +384,7 @@
         summary();
       });
       el.querySelectorAll('.lang-cb').forEach(cb => cb.addEventListener('change', summary));
+      StreamodLang.bindStars(q(`${p}LangGrid`));
       summary();
     },
 
