@@ -14,7 +14,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.30.0/tabler-icons.min.css">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/styles.css?v=<%= typeof assetVersion !== 'undefined' ? assetVersion : appVersion %>">
   <script>
     tailwind.config = {
       darkMode: 'class',
@@ -55,8 +55,8 @@
       }
     }
   </script>
-  <script src="/js/stream-modal.js" defer></script>
-  <script src="/js/monetization-panel.js" defer></script>
+  <script src="/js/stream-modal.js?v=<%= typeof assetVersion !== 'undefined' ? assetVersion : appVersion %>" defer></script>
+  <script src="/js/monetization-panel.js?v=<%= typeof assetVersion !== 'undefined' ? assetVersion : appVersion %>" defer></script>
   <script>
      if ('serviceWorker' in navigator) {
        window.addEventListener('load', function() {

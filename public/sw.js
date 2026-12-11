@@ -1,6 +1,6 @@
 
 const CACHE_NAME = 'streamflow-v2-cache';
-const CACHE_VERSION = '1.0.2';
+const CACHE_VERSION = '1.0.3';
 const FULL_CACHE_NAME = `${CACHE_NAME}-${CACHE_VERSION}`;
 
 const STATIC_RESOURCES = [
@@ -83,6 +83,25 @@ self.addEventListener('fetch', (event) => {
               return response;
             });
         })
+    );
+    return;
+  }
+
+  // The app's own scripts and styles change with every update: always ask the
+  // server first and use the cached copy only when offline. (Cache-first here
+  // kept serving old /js files after a deploy.)
+  const sameOrigin = url.startsWith(self.location.origin);
+  if (sameOrigin && /\.(js|css)(\?|$)/.test(url) && !url.endsWith('/sw.js')) {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(FULL_CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(event.request))
     );
     return;
   }

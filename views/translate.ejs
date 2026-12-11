@@ -230,7 +230,12 @@ const INITIAL_FAVORITE_LANGUAGES = <%- JSON.stringify(typeof favoriteLanguages !
 
 // Stars in the language modal use the shared favorites helper (monetization-panel.js).
 function initLanguageFavorites() {
-  if (!window.StreamodLang) { setTimeout(initLanguageFavorites, 100); return; }
+  if (!window.StreamodLang || typeof window.StreamodLang.bindStars !== 'function') {
+    initLanguageFavorites.tries = (initLanguageFavorites.tries || 0) + 1;
+    if (initLanguageFavorites.tries < 50) setTimeout(initLanguageFavorites, 100);
+    else console.warn('Favorite languages: shared script is outdated, reload the page (Ctrl+Shift+R).');
+    return;
+  }
   if (!window.StreamodLang.favorites) window.StreamodLang.setFavorites(INITIAL_FAVORITE_LANGUAGES);
   window.StreamodLang.bindStars(document.getElementById('languageCheckboxes'));
 }

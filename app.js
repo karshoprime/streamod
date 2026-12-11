@@ -278,6 +278,9 @@ app.use(async (req, res, next) => {
   }
   res.locals.req = req;
   res.locals.appVersion = packageJson.version;
+  // Changes on every restart (i.e. every deploy), so browsers and the service
+  // worker fetch the new /js and /css instead of serving an old cached copy.
+  res.locals.assetVersion = ASSET_VERSION;
   next();
 });
 app.use(function (req, res, next) {
@@ -287,6 +290,7 @@ app.use(function (req, res, next) {
   res.locals.csrfToken = tokens.create(req.session.csrfSecret);
   next();
 });
+const ASSET_VERSION = Date.now().toString(36);
 app.engine('ejs', engine);
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
