@@ -110,6 +110,16 @@ function parseAudioFadeIn(value) {
   return [3, 5, 10].includes(num) ? num : 0;
 }
 
+/**
+ * "AI content" option (YouTube's altered or synthetic content disclosure):
+ * 1 = yes, 0 = no, null = not set (leave YouTube's value alone).
+ */
+function parseAiContent(value) {
+  if (value === true || value === 1 || value === '1' || value === 'true' || value === 'yes') return 1;
+  if (value === false || value === 0 || value === '0' || value === 'false' || value === 'no') return 0;
+  return null;
+}
+
 function applyNonstopToUpdate(req, updateData) {
   if (req.body.audioFadeIn !== undefined) {
     updateData.audio_fade_in = parseAudioFadeIn(req.body.audioFadeIn);
@@ -3929,7 +3939,8 @@ app.post('/api/streams/youtube', isAuthenticated, uploadThumbnail.single('thumbn
       youtube_source_language: sourceLanguage,
       key_stream_name: parseKeyStreamName(keyStreamName),
       nonstop: parseBoolField(nonstop),
-      audio_fade_in: parseAudioFadeIn(req.body.audioFadeIn)
+      audio_fade_in: parseAudioFadeIn(req.body.audioFadeIn),
+      youtube_ai_content: parseAiContent(req.body.aiContent)
     };
 
     if (streamData.nonstop) {
@@ -4060,6 +4071,9 @@ app.put('/api/streams/:id', isAuthenticated, uploadThumbnail.single('thumbnail')
       }
       if (req.body.keyStreamName !== undefined) {
         updateData.key_stream_name = parseKeyStreamName(req.body.keyStreamName);
+      }
+      if (req.body.aiContent !== undefined) {
+        updateData.youtube_ai_content = parseAiContent(req.body.aiContent);
       }
       if (req.body.ytChannelId) {
         const YoutubeChannel = require('./models/YoutubeChannel');
@@ -4310,6 +4324,11 @@ app.put('/api/streams/:id', isAuthenticated, uploadThumbnail.single('thumbnail')
                 }
               }
               
+              if (req.body.aiContent !== undefined) {
+                const { applyAiContentFlag } = require('./services/youtubeService');
+                await applyAiContentFlag(youtube, stream.youtube_broadcast_id, parseAiContent(req.body.aiContent));
+              }
+
               const tagsArray = req.body.tags ? req.body.tags.split(',').map(t => t.trim()).filter(t => t) : [];
               if (tagsArray.length > 0 || req.body.category) {
                 try {
@@ -5221,7 +5240,8 @@ function parseRotationSettings(body) {
       youtube_localizations: JSON.stringify(localizations),
       youtube_source_language: sourceLanguage,
       ...(body.key_stream_name !== undefined ? { key_stream_name: parseKeyStreamName(body.key_stream_name) } : {}),
-      ...(body.audio_fade_in !== undefined ? { audio_fade_in: parseAudioFadeIn(body.audio_fade_in) } : {})
+      ...(body.audio_fade_in !== undefined ? { audio_fade_in: parseAudioFadeIn(body.audio_fade_in) } : {}),
+      ...(body.ai_content !== undefined ? { youtube_ai_content: parseAiContent(body.ai_content) } : {})
     }
   };
 }

@@ -440,6 +440,9 @@ function createTables() {
         // --- Fade the audio in over N seconds when a broadcast starts (0 = off).
         ['streams', 'audio_fade_in', 'INTEGER DEFAULT 0'],
         ['stream_rotations', 'audio_fade_in', 'INTEGER DEFAULT 0'],
+        // --- YouTube "altered or synthetic content" (AI) disclosure: NULL = not set, 1 = yes, 0 = no.
+        ['streams', 'youtube_ai_content', 'INTEGER'],
+        ['stream_rotations', 'youtube_ai_content', 'INTEGER'],
         // --- Playlist audio mixing: 'replace' (default, old behavior - background
         // music replaces the video's own audio) or 'mix' (both are mixed together,
         // each at its own gain).

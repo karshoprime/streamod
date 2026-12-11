@@ -402,6 +402,42 @@ async function applyBroadcastLocalizations(youtube, videoId, { user, title, desc
   return saved;
 }
 
+/**
+ * YouTube's "altered or synthetic content" (AI use) disclosure on a video or
+ * live. value: 1 = yes, 0 = no, null/undefined = leave as it is.
+ * The other status fields are sent back unchanged (videos.update replaces the
+ * whole status part).
+ */
+async function applyAiContentFlag(youtube, videoId, value) {
+  if (value === null || value === undefined || value === '' || !videoId) return false;
+  const flag = !!Number(value);
+  try {
+    const resp = await youtube.videos.list({ part: 'status', id: videoId });
+    const status = resp.data.items?.[0]?.status;
+    if (!status) return false;
+    if (status.containsSyntheticMedia === flag) return true;
+    await youtube.videos.update({
+      part: 'status',
+      requestBody: {
+        id: videoId,
+        status: {
+          privacyStatus: status.privacyStatus,
+          embeddable: status.embeddable,
+          license: status.license,
+          publicStatsViewable: status.publicStatsViewable,
+          selfDeclaredMadeForKids: status.selfDeclaredMadeForKids ?? status.madeForKids ?? false,
+          containsSyntheticMedia: flag
+        }
+      }
+    });
+    console.log(`[YouTubeService] AI content disclosure set to ${flag ? 'YES' : 'NO'} for ${videoId}`);
+    return true;
+  } catch (err) {
+    console.warn(`[YouTubeService] Could not set AI content disclosure for ${videoId}: ${err.response?.data?.error?.message || err.message}`);
+    return false;
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Duplicate guard + metadata variation                                */
 /* ------------------------------------------------------------------ */
@@ -886,6 +922,8 @@ async function createYouTubeBroadcastInner(streamId, baseUrl) {
     }
   }
 
+  await applyAiContentFlag(youtube, broadcast.id, stream.youtube_ai_content);
+
   // Optional: translate title/description into the selected languages.
   let targetLanguages = [];
   try {
@@ -1100,6 +1138,7 @@ module.exports = {
   discardUnusedBroadcast,
   acquireBroadcast,
   resolveBroadcastMetadata,
+  applyAiContentFlag,
   handleYouTubeAuthError,
   isInvalidGrantError,
   insertAdBreak,

@@ -6,7 +6,7 @@ const { google } = require('googleapis');
 const { decrypt } = require('../utils/encryption');
 const path = require('path');
 const fs = require('fs');
-const { syncBroadcastMonetization, applyBroadcastLocalizations, getYouTubeClientForChannel, handleYouTubeAuthError, discardUnusedBroadcast, resolveKeyStream, acquireBroadcast, resolveBroadcastMetadata } = require('./youtubeService');
+const { syncBroadcastMonetization, applyBroadcastLocalizations, getYouTubeClientForChannel, handleYouTubeAuthError, discardUnusedBroadcast, resolveKeyStream, acquireBroadcast, resolveBroadcastMetadata, applyAiContentFlag } = require('./youtubeService');
 const notificationService = require('./notificationService');
 const { normalizeAdSettings } = require('./adSettings');
 const { sanitizeLanguageList } = require('../config/youtubeLanguages');
@@ -583,6 +583,8 @@ try {
         console.error('[RotationService] Error updating video metadata:', updateError.message);
       }
 
+      await applyAiContentFlag(youtube, broadcast.id, rotation.youtube_ai_content);
+
       if (targetLanguages.length > 0) {
         try {
           await applyBroadcastLocalizations(youtube, broadcast.id, {
@@ -627,6 +629,7 @@ try {
       youtube_channel_id: selectedChannel.id,
       key_stream_name: keyStreamName || null,
       audio_fade_in: Number(rotation.audio_fade_in) || 0,
+      youtube_ai_content: rotation.youtube_ai_content,
       is_youtube_api: true,
       schedule_time: rotation.start_time,
       end_time: rotation.end_time

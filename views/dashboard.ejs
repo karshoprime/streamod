@@ -695,6 +695,14 @@
                     <option value="10">10s</option>
                   </select>
                 </label>
+                <label class="mt-2 sm:mt-0 inline-flex items-center gap-2" title="YouTube's 'Altered or synthetic content' disclosure. Choose Yes if the video uses realistic AI-made or AI-altered visuals or audio. Not set = leave it as it is on YouTube.">
+                  <span class="text-sm text-gray-200 flex items-center gap-1"><i class="ti ti-sparkles text-primary"></i>AI content</span>
+                  <select id="ytAiContent" class="px-2 py-1 bg-dark-900 border border-gray-600 rounded-lg text-xs text-white focus:border-primary focus:ring-1 focus:ring-primary">
+                    <option value="">Not set</option>
+                    <option value="1">Yes (altered / synthetic)</option>
+                    <option value="0">No</option>
+                  </select>
+                </label>
                   </div>
                   <p id="ytNonstopHint" class="hidden text-[11px] text-gray-500 -mt-2">Live Nonstop: loops forever, no end time, restarts itself if it drops. Turns Enable Schedule off.</p>
 
@@ -1229,6 +1237,14 @@
                     <option value="3">3s</option>
                     <option value="5">5s</option>
                     <option value="10">10s</option>
+                  </select>
+                </label>
+                <label class="mt-2 sm:mt-0 inline-flex items-center gap-2" title="YouTube's 'Altered or synthetic content' disclosure. Choose Yes if the video uses realistic AI-made or AI-altered visuals or audio. Not set = leave it as it is on YouTube.">
+                  <span class="text-sm text-gray-200 flex items-center gap-1"><i class="ti ti-sparkles text-primary"></i>AI content</span>
+                  <select id="editYtAiContent" class="px-2 py-1 bg-dark-900 border border-gray-600 rounded-lg text-xs text-white focus:border-primary focus:ring-1 focus:ring-primary">
+                    <option value="">Not set</option>
+                    <option value="1">Yes (altered / synthetic)</option>
+                    <option value="0">No</option>
                   </select>
                 </label>
                   </div>
@@ -1841,6 +1857,7 @@
         const ytNonstop = document.getElementById('ytNonstopMode')?.checked || false;
         ytFormData.nonstop = ytNonstop;
         ytFormData.audioFadeIn = document.getElementById('ytAudioFadeIn')?.value || '0';
+        ytFormData.aiContent = document.getElementById('ytAiContent')?.value || '';
         const enableSchedule = !ytNonstop && document.getElementById('ytEnableSchedule').checked;
         if (enableSchedule) {
           const scheduleStart = document.getElementById('ytScheduleStart').value;
@@ -3692,6 +3709,10 @@
         const fadeEl = document.getElementById(fadeId);
         if (fadeEl) fadeEl.value = String(stream.audio_fade_in || 0);
       });
+      const editYtAiContentEl = document.getElementById('editYtAiContent');
+      if (editYtAiContentEl) {
+        editYtAiContentEl.value = stream.youtube_ai_content === null || stream.youtube_ai_content === undefined ? '' : String(Number(stream.youtube_ai_content) ? 1 : 0);
+      }
       const editNonstopEl = document.getElementById('editNonstopMode');
       if (editNonstopEl) {
         editNonstopEl.checked = !!stream.nonstop;
@@ -4061,6 +4082,7 @@
             const editYtNonstop = document.getElementById('editYtNonstopMode')?.checked || false;
             ytFormDataObj.nonstop = editYtNonstop;
             ytFormDataObj.audioFadeIn = document.getElementById('editYtAudioFadeIn')?.value || '0';
+            ytFormDataObj.aiContent = document.getElementById('editYtAiContent')?.value || '';
             const enableSchedule = !editYtNonstop && document.getElementById('editYtEnableSchedule').checked;
             if (enableSchedule) {
               ytFormDataObj.scheduleStartTime = document.getElementById('editYtScheduleStart').value;
