@@ -300,6 +300,44 @@ Title: ${title}`;
   }
 }
 
+/**
+ * Writes a fresh wording of a live's title + description, so a channel's lives
+ * don't all carry identical metadata. Same meaning and language; links,
+ * hashtags, timestamps and protected names untouched. Returns null on failure.
+ */
+async function varyMetadata({ user, title, description = '', avoidTitles = [], protectedTerms = [], maxTitleLength = YOUTUBE_TITLE_LIMIT }) {
+  if (!user || !user.ai_api_key || !user.ai_provider || user.ai_provider === 'google' || !title) return null;
+  const limit = Math.min(parseInt(maxTitleLength, 10) || YOUTUBE_TITLE_LIMIT, YOUTUBE_TITLE_LIMIT);
+  const terms = cleanTerms(protectedTerms);
+  const keep = terms.length ? `\n- Keep these names exactly as written: ${terms.map(t => `"${t}"`).join(', ')}.` : '';
+  const avoid = avoidTitles.filter(Boolean).slice(0, 15);
+  const prompt = `You rewrite the metadata of a YouTube livestream so each new live has its own natural wording.
+
+Rules:
+- Same language as the original, same meaning, same topic. Do not invent facts.
+- Do NOT add new keywords, keyword lists or repeated words. Fewer repeated keywords is better.
+- Title: at most ${limit - 5} characters, natural sentence or phrase; keep the original's emoji style.
+- Description: rephrase the sentences, but keep every link, @mention, #hashtag, timestamp and line structure unchanged. If the description is empty, return it empty.${keep}${avoid.length ? `\n- The title must clearly differ from these recent titles:\n${avoid.map(t => `  * ${t}`).join('\n')}` : ''}
+
+Reply with JSON only: {"title": "...", "description": "..."}
+
+Original title: ${title}
+Original description:
+${description}`;
+  try {
+    const parsed = parseLlmJson(await callLlm(user, prompt));
+    const newTitle = String(parsed?.title || '').trim();
+    if (!newTitle) return null;
+    return {
+      title: fitTitle(newTitle, limit),
+      description: description ? String(parsed?.description || '').trim() || description : ''
+    };
+  } catch (err) {
+    console.warn(`[Translate] Could not vary metadata: ${err.response?.data?.error?.message || err.message}`);
+    return null;
+  }
+}
+
 async function translateWithLlm({ user, title, description, sourceLanguage, targetLanguages, maxTitleLength, protectedTerms }) {
   const prompt = buildPrompt({ title, description, sourceLanguage, targetLanguages, maxTitleLength, protectedTerms });
   return parseLlmJson(await callLlm(user, prompt));
@@ -442,6 +480,7 @@ async function testTranslationProvider(user) {
 }
 
 module.exports = {
+  varyMetadata,
   fitTitle,
   translateMetadata,
   buildLocalizedMetadata,

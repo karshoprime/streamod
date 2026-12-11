@@ -6,7 +6,7 @@ const { google } = require('googleapis');
 const { decrypt } = require('../utils/encryption');
 const path = require('path');
 const fs = require('fs');
-const { syncBroadcastMonetization, applyBroadcastLocalizations, getYouTubeClientForChannel, handleYouTubeAuthError, discardUnusedBroadcast, resolveKeyStream } = require('./youtubeService');
+const { syncBroadcastMonetization, applyBroadcastLocalizations, getYouTubeClientForChannel, handleYouTubeAuthError, discardUnusedBroadcast, resolveKeyStream, acquireBroadcast, resolveBroadcastMetadata } = require('./youtubeService');
 const notificationService = require('./notificationService');
 const { normalizeAdSettings } = require('./adSettings');
 const { sanitizeLanguageList } = require('../config/youtubeLanguages');
@@ -390,27 +390,39 @@ if (selectedChannel.auth_status === 'expired') {
 
 const scheduledStartTime = new Date().toISOString();
 
-const broadcastResponse = await youtube.liveBroadcasts.insert({
-  part: ['snippet', 'status', 'contentDetails'],
-  requestBody: {
-    snippet: {
+    // Own wording per live when "Vary title & description" is on for the channel.
+    const meta = await resolveBroadcastMetadata({
+      user,
+      channel: selectedChannel,
       title: item.title,
-      description: item.description || '',
-      scheduledStartTime: scheduledStartTime
-    },
-    status: {
-      privacyStatus: item.privacy || 'unlisted',
-      selfDeclaredMadeForKids: false
-    },
-    contentDetails: {
-      enableAutoStart: true,
-      enableAutoStop: true,
-      latencyPreference: 'normal'
-    }
-  }
-});
+      description: item.description || ''
+    });
 
-const broadcast = broadcastResponse.data;
+    // Reuses a leftover Upcoming broadcast for this item/key instead of adding
+    // another one, and deletes any further duplicates.
+    const acquired = await acquireBroadcast(youtube, {
+      userId: rotation.user_id,
+      keyStreamId: rotation.youtube_stream_id || null,
+      matchTitles: [item.title, meta.title],
+      requestBody: {
+        snippet: {
+          title: meta.title,
+          description: meta.description,
+          scheduledStartTime: scheduledStartTime
+        },
+        status: {
+          privacyStatus: item.privacy || 'unlisted',
+          selfDeclaredMadeForKids: false
+        },
+        contentDetails: {
+          enableAutoStart: true,
+          enableAutoStop: true,
+          latencyPreference: 'normal'
+        }
+      }
+    });
+
+const broadcast = acquired.broadcast;
 createdBroadcastId = broadcast.id;
 
 try {
@@ -559,8 +571,8 @@ try {
           requestBody: {
             id: broadcast.id,
             snippet: {
-              title: item.title,
-              description: item.description || '',
+              title: meta.title,
+              description: meta.description,
               categoryId: item.category || '22',
               tags: tags,
               defaultLanguage: sourceLanguage

@@ -154,6 +154,14 @@
         </div>
       </div>
 
+      <label class="flex items-start gap-3 p-3 rounded-lg bg-dark-900 border border-gray-700 cursor-pointer">
+        <input id="modalVaryMetadata" type="checkbox" class="accent-blue-500 mt-0.5">
+        <span class="text-sm text-gray-200">
+          Vary title &amp; description for every new live
+          <span class="block text-xs text-gray-500 mt-0.5">Each new live on this channel gets its own wording with the same meaning, so lives don't all carry identical metadata. Uses your AI provider (Claude, OpenAI or Gemini — not Google Translate). Links, hashtags and the channel name stay unchanged.</span>
+        </span>
+      </label>
+
       <div class="flex flex-wrap gap-2 items-center">
         <span class="text-xs text-gray-500">Presets:</span>
         <% presets.forEach(preset => { %>
@@ -293,6 +301,7 @@ async function loadChannelLanguageSettings() {
 
     document.getElementById('modalSourceLanguage').value = result.source_language || 'en';
     document.getElementById('modalMaxTitleLength').value = result.max_title_length || 100;
+    document.getElementById('modalVaryMetadata').checked = !!result.vary_metadata;
 
     document.querySelectorAll('#languageCheckboxes input').forEach(cb => {
       cb.checked = (result.localizations || []).includes(cb.value);
@@ -320,6 +329,7 @@ async function saveChannelLanguages() {
       body: JSON.stringify({
         source_language: sourceLanguage,
         max_title_length: maxTitleLength,
+        vary_metadata: document.getElementById('modalVaryMetadata').checked,
         localizations: selectedLanguages
       })
     });

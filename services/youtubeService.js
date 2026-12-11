@@ -14,7 +14,7 @@ const {
   describeAdSettings,
   AD_BREAK_DURATIONS
 } = require('./adSettings');
-const { translateMetadata } = require('./translationService');
+const { translateMetadata, varyMetadata } = require('./translationService');
 const { sanitizeLanguageList, isExtendedLanguage } = require('../config/youtubeLanguages');
 const notificationService = require('./notificationService');
 
@@ -402,6 +402,138 @@ async function applyBroadcastLocalizations(youtube, videoId, { user, title, desc
   return saved;
 }
 
+/* ------------------------------------------------------------------ */
+/* Duplicate guard + metadata variation                                */
+/* ------------------------------------------------------------------ */
+
+function normalizeTitle(text) {
+  return String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+async function listUpcomingBroadcasts(youtube) {
+  const items = [];
+  let pageToken;
+  for (let page = 0; page < 4; page++) {
+    const resp = await youtube.liveBroadcasts.list({
+      part: 'id,snippet,status,contentDetails',
+      broadcastStatus: 'upcoming',
+      broadcastType: 'all',
+      maxResults: 50,
+      pageToken
+    });
+    items.push(...(resp.data.items || []));
+    pageToken = resp.data.nextPageToken;
+    if (!pageToken) break;
+  }
+  return items;
+}
+
+/**
+ * Title + description for a new live. With "vary metadata" on for the channel and
+ * an AI provider set up, each live gets its own wording (same meaning), so the
+ * channel's lives don't all carry identical metadata. Otherwise the original.
+ */
+async function resolveBroadcastMetadata({ user, channel, title, description, avoidTitles = [] }) {
+  const original = { title, description: description || '', varied: false };
+  if (!channel || !Number(channel.vary_metadata)) return original;
+  if (!user || !user.ai_api_key || !user.ai_provider || user.ai_provider === 'google') {
+    console.warn(`[YouTubeService] "Vary title & description" is on for ${channel.channel_name}, but it needs Claude, OpenAI or Gemini as the AI provider; using the original wording`);
+    return original;
+  }
+  const varied = await varyMetadata({
+    user,
+    title,
+    description: description || '',
+    avoidTitles,
+    protectedTerms: [channel.channel_name].filter(Boolean),
+    maxTitleLength: channel.max_title_length || 100
+  });
+  if (!varied) return original;
+  console.log(`[YouTubeService] Varied title for new live: "${title}" -> "${varied.title}"`);
+  return { ...varied, varied: true };
+}
+
+/**
+ * Gets the broadcast for a new live without ever leaving two "Upcoming" lives
+ * for the same thing on the channel:
+ *  - an Upcoming broadcast with the same title (original or varied), or already
+ *    bound to the same stream key, that no stream in streamod uses (a leftover)
+ *    is reused instead of creating another one;
+ *  - any further leftovers like it are deleted;
+ *  - only when there is none is a new broadcast inserted.
+ * Upcoming broadcasts that belong to another stream in streamod are left alone.
+ */
+async function acquireBroadcast(youtube, { userId, ownStreamId = null, keyStreamId = null, matchTitles = [], requestBody }) {
+  const titles = new Set(matchTitles.map(normalizeTitle).filter(Boolean));
+  let upcoming = [];
+  try {
+    upcoming = await listUpcomingBroadcasts(youtube);
+  } catch (err) {
+    console.warn(`[YouTubeService] Could not check Upcoming broadcasts before creating one: ${err.message}`);
+  }
+
+  const candidates = upcoming.filter(b =>
+    ['created', 'ready'].includes(b.status?.lifeCycleStatus) &&
+    (titles.has(normalizeTitle(b.snippet?.title)) ||
+      (!!keyStreamId && b.contentDetails?.boundStreamId === keyStreamId))
+  );
+
+  let reuse = null;
+  let removed = 0;
+  if (candidates.length) {
+    const streams = await Stream.findAll(userId);
+    const owned = new Set(streams.filter(s => s.id !== ownStreamId && s.youtube_broadcast_id).map(s => s.youtube_broadcast_id));
+    for (const b of candidates) {
+      if (owned.has(b.id)) {
+        console.warn(`[YouTubeService] Upcoming broadcast ${b.id} ("${b.snippet?.title}") belongs to another stream; leaving it`);
+        continue;
+      }
+      if (!reuse) { reuse = b; continue; }
+      try {
+        await youtube.liveBroadcasts.delete({ id: b.id });
+        removed++;
+        console.log(`[YouTubeService] Deleted duplicate Upcoming broadcast ${b.id} ("${b.snippet?.title}")`);
+      } catch (err) {
+        console.warn(`[YouTubeService] Could not delete duplicate Upcoming broadcast ${b.id}: ${err.message}`);
+      }
+    }
+  }
+
+  if (reuse) {
+    try {
+      const resp = await youtube.liveBroadcasts.update({
+        part: 'id,snippet,status,contentDetails',
+        requestBody: {
+          id: reuse.id,
+          snippet: {
+            title: requestBody.snippet.title,
+            description: requestBody.snippet.description || '',
+            scheduledStartTime: requestBody.snippet.scheduledStartTime
+          },
+          status: requestBody.status,
+          contentDetails: {
+            enableDvr: reuse.contentDetails?.enableDvr ?? true,
+            recordFromStart: reuse.contentDetails?.recordFromStart ?? true,
+            ...requestBody.contentDetails,
+            monitorStream: { enableMonitorStream: false, broadcastStreamDelayMs: 0 }
+          }
+        }
+      });
+      console.log(`[YouTubeService] Reusing Upcoming broadcast ${reuse.id} instead of creating a new one`);
+      return { broadcast: resp.data, reused: true, removed };
+    } catch (err) {
+      console.warn(`[YouTubeService] Could not reuse Upcoming broadcast ${reuse.id} (${err.message}); replacing it`);
+      await discardUnusedBroadcast(youtube, reuse.id, 'replaced by a new broadcast');
+    }
+  }
+
+  const resp = await youtube.liveBroadcasts.insert({
+    part: 'snippet,contentDetails,status',
+    requestBody
+  });
+  return { broadcast: resp.data, reused: false, removed };
+}
+
 /**
  * Resolves the YouTube liveStream (RTMP ingestion resource) to bind a broadcast to.
  * Mirrors what rotations already do (reuse the same ingestion key across runs), but
@@ -664,9 +796,16 @@ async function createYouTubeBroadcastInner(streamId, baseUrl) {
 
   const tagsArray = stream.youtube_tags ? stream.youtube_tags.split(',').map(t => t.trim()).filter(t => t) : [];
 
-  const broadcastSnippet = {
+  const meta = await resolveBroadcastMetadata({
+    user,
+    channel: selectedChannel,
     title: stream.title,
-    description: stream.youtube_description || '',
+    description: stream.youtube_description || ''
+  });
+
+  const broadcastSnippet = {
+    title: meta.title,
+    description: meta.description,
     scheduledStartTime: new Date().toISOString()
   };
 
@@ -688,13 +827,16 @@ async function createYouTubeBroadcastInner(streamId, baseUrl) {
     }
   };
 
-  broadcastResponse = await youtube.liveBroadcasts.insert({
-    part: 'snippet,contentDetails,status',
+  broadcastResponse = await acquireBroadcast(youtube, {
+    userId: stream.user_id,
+    ownStreamId: stream.id,
+    keyStreamId: stream.youtube_stream_id || null,
+    matchTitles: [stream.title, meta.title],
     requestBody: broadcastData
   });
 
-  const broadcast = broadcastResponse.data;
-  console.log(`[YouTubeService] Created broadcast: ${broadcast.id}`);
+  const broadcast = broadcastResponse.broadcast;
+  console.log(`[YouTubeService] ${broadcastResponse.reused ? 'Reused' : 'Created'} broadcast: ${broadcast.id}`);
 
   const adSettings = normalizeAdSettings(stream.youtube_ad_settings, stream.youtube_monetization);
   if (adSettings.enabled) {
@@ -729,8 +871,8 @@ async function createYouTubeBroadcastInner(streamId, baseUrl) {
           requestBody: {
             id: broadcast.id,
             snippet: {
-              title: stream.title,
-              description: stream.youtube_description || '',
+              title: meta.title,
+              description: meta.description,
               categoryId: stream.youtube_category || '22',
               tags: tagsArray.length > 0 ? tagsArray : currentSnippet.tags,
               defaultLanguage: currentSnippet.defaultLanguage,
@@ -956,6 +1098,8 @@ module.exports = {
   syncBroadcastMonetization,
   saveLocalizations,
   discardUnusedBroadcast,
+  acquireBroadcast,
+  resolveBroadcastMetadata,
   handleYouTubeAuthError,
   isInvalidGrantError,
   insertAdBreak,

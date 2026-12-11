@@ -5341,7 +5341,8 @@ app.get('/api/youtube-channels/:id/localization-settings', isAuthenticated, asyn
       success: true,
       source_language: channel.source_language || 'en',
       localizations: channel.localizations ? JSON.parse(channel.localizations) : [],
-      max_title_length: channel.max_title_length || 100
+      max_title_length: channel.max_title_length || 100,
+      vary_metadata: !!Number(channel.vary_metadata)
     });
   } catch (error) {
     console.error('Error loading channel localization settings:', error);
@@ -6066,7 +6067,7 @@ process.on('SIGTERM', async () => {
 app.post('/api/youtube-channels/:id/localization-settings', isAuthenticated, async (req, res) => {
   try {
     const YoutubeChannel = require('./models/YoutubeChannel');
-    const { source_language, localizations, max_title_length } = req.body;
+    const { source_language, localizations, max_title_length, vary_metadata } = req.body;
 
     const channel = await YoutubeChannel.findById(req.params.id);
     if (!channel) {
@@ -6080,7 +6081,8 @@ app.post('/api/youtube-channels/:id/localization-settings', isAuthenticated, asy
     await YoutubeChannel.update(req.params.id, {
       source_language: source_language || 'en',
       localizations: JSON.stringify(Array.isArray(localizations) ? localizations : []),
-      max_title_length: parseInt(max_title_length || '100', 10)
+      max_title_length: parseInt(max_title_length || '100', 10),
+      vary_metadata: vary_metadata === undefined ? undefined : (vary_metadata ? 1 : 0)
     });
 
     res.json({ success: true, message: 'Localization settings saved' });

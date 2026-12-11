@@ -414,6 +414,8 @@ function createTables() {
         ['youtube_channels', 'source_language', "TEXT DEFAULT 'en'"],
         ['youtube_channels', 'localizations', 'TEXT'],
         ['youtube_channels', 'max_title_length', 'INTEGER DEFAULT 100'],
+        // --- New wording of title/description (via the AI provider) for every new live.
+        ['youtube_channels', 'vary_metadata', 'INTEGER DEFAULT 0'],
         ['stream_rotations', 'youtube_stream_id', 'TEXT'],
         ['stream_rotations', 'youtube_stream_key', 'TEXT'],
         ['stream_rotations', 'youtube_rtmp_url', 'TEXT'],
