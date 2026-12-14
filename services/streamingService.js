@@ -735,6 +735,7 @@ async function startStream(streamId, isRetry = false, baseUrl = null) {
         const now = new Date();
         if (endTime.getTime() <= now.getTime()) {
           addStreamLog(streamId, 'Stream ended - scheduled end time reached');
+          require('./youtubeService').applyAfterEndPrivacy(currentStream, 'Scheduled end time reached').catch(() => {});
           notificationService.notify('stream_ended', { title: 'Stream ended (scheduled end time)', streamId, streamTitle: currentStream.title });
           if (wasActive) {
             try {
@@ -815,6 +816,9 @@ async function startStream(streamId, isRetry = false, baseUrl = null) {
       }
 
       if (wasActive && currentStream) {
+        if (currentStream.status !== 'offline') {
+          require('./youtubeService').applyAfterEndPrivacy(currentStream, 'Stream ended').catch(() => {});
+        }
         try {
           await Stream.updateStatus(streamId, 'offline', currentStream.user_id);
           if (schedulerService) {

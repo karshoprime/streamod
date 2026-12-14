@@ -703,6 +703,14 @@
                     <option value="0">No</option>
                   </select>
                 </label>
+                <label class="mt-2 sm:mt-0 inline-flex items-center gap-2" title="What happens to the video when the live ends. Keep = leave the privacy you chose above.">
+                  <span class="text-sm text-gray-200 flex items-center gap-1"><i class="ti ti-eye-off text-primary"></i>After live ends</span>
+                  <select id="ytAfterEndPrivacy" class="px-2 py-1 bg-dark-900 border border-gray-600 rounded-lg text-xs text-white focus:border-primary focus:ring-1 focus:ring-primary">
+                    <option value="">Keep</option>
+                    <option value="unlisted">Unlisted</option>
+                    <option value="private">Private</option>
+                  </select>
+                </label>
                   </div>
                   <p id="ytNonstopHint" class="hidden text-[11px] text-gray-500 -mt-2">Live Nonstop: loops forever, no end time, restarts itself if it drops. Turns Enable Schedule off.</p>
 
@@ -1245,6 +1253,14 @@
                     <option value="">Not set</option>
                     <option value="1">Yes (altered / synthetic)</option>
                     <option value="0">No</option>
+                  </select>
+                </label>
+                <label class="mt-2 sm:mt-0 inline-flex items-center gap-2" title="What happens to the video when the live ends. Keep = leave the privacy you chose above.">
+                  <span class="text-sm text-gray-200 flex items-center gap-1"><i class="ti ti-eye-off text-primary"></i>After live ends</span>
+                  <select id="editYtAfterEndPrivacy" class="px-2 py-1 bg-dark-900 border border-gray-600 rounded-lg text-xs text-white focus:border-primary focus:ring-1 focus:ring-primary">
+                    <option value="">Keep</option>
+                    <option value="unlisted">Unlisted</option>
+                    <option value="private">Private</option>
                   </select>
                 </label>
                   </div>
@@ -1858,6 +1874,7 @@
         ytFormData.nonstop = ytNonstop;
         ytFormData.audioFadeIn = document.getElementById('ytAudioFadeIn')?.value || '0';
         ytFormData.aiContent = document.getElementById('ytAiContent')?.value || '';
+        ytFormData.afterEndPrivacy = document.getElementById('ytAfterEndPrivacy')?.value || '';
         const enableSchedule = !ytNonstop && document.getElementById('ytEnableSchedule').checked;
         if (enableSchedule) {
           const scheduleStart = document.getElementById('ytScheduleStart').value;
@@ -3709,6 +3726,8 @@
         const fadeEl = document.getElementById(fadeId);
         if (fadeEl) fadeEl.value = String(stream.audio_fade_in || 0);
       });
+      const editYtAfterEndEl = document.getElementById('editYtAfterEndPrivacy');
+      if (editYtAfterEndEl) editYtAfterEndEl.value = stream.youtube_after_end_privacy || '';
       const editYtAiContentEl = document.getElementById('editYtAiContent');
       if (editYtAiContentEl) {
         editYtAiContentEl.value = stream.youtube_ai_content === null || stream.youtube_ai_content === undefined ? '' : String(Number(stream.youtube_ai_content) ? 1 : 0);
@@ -4083,6 +4102,7 @@
             ytFormDataObj.nonstop = editYtNonstop;
             ytFormDataObj.audioFadeIn = document.getElementById('editYtAudioFadeIn')?.value || '0';
             ytFormDataObj.aiContent = document.getElementById('editYtAiContent')?.value || '';
+            ytFormDataObj.afterEndPrivacy = document.getElementById('editYtAfterEndPrivacy')?.value || '';
             const enableSchedule = !editYtNonstop && document.getElementById('editYtEnableSchedule').checked;
             if (enableSchedule) {
               ytFormDataObj.scheduleStartTime = document.getElementById('editYtScheduleStart').value;

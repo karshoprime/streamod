@@ -40,7 +40,8 @@ class Stream {
       key_stream_name = null,
       nonstop = false,
       audio_fade_in = 0,
-      youtube_ai_content = null
+      youtube_ai_content = null,
+      youtube_after_end_privacy = null
     } = streamData;
     const loop_video_int = loop_video ? 1 : 0;
     const use_advanced_settings_int = use_advanced_settings ? 1 : 0;
@@ -58,8 +59,8 @@ class Stream {
           youtube_broadcast_id, youtube_stream_id, youtube_description, youtube_privacy, youtube_category, youtube_tags, youtube_thumbnail, youtube_channel_id, is_youtube_api, youtube_monetization,
           youtube_ad_settings, youtube_localizations, youtube_source_language,
           repeat_mode, repeat_anchor_start, repeat_anchor_end,
-          key_stream_name, nonstop, audio_fade_in, youtube_ai_content
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          key_stream_name, nonstop, audio_fade_in, youtube_ai_content, youtube_after_end_privacy
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           id, title, video_id, rtmp_url, stream_key, platform, platform_icon,
           bitrate, resolution, fps, orientation, loop_video_int,
@@ -68,7 +69,8 @@ class Stream {
           youtube_ad_settings, youtube_localizations, youtube_source_language,
           repeat_mode || 'none', repeat_anchor_start, repeat_anchor_end,
           key_stream_name, nonstop_int, Number(audio_fade_in) || 0,
-          youtube_ai_content === null || youtube_ai_content === undefined ? null : (Number(youtube_ai_content) ? 1 : 0)
+          youtube_ai_content === null || youtube_ai_content === undefined ? null : (Number(youtube_ai_content) ? 1 : 0),
+          ['unlisted', 'private'].includes(youtube_after_end_privacy) ? youtube_after_end_privacy : null
         ],
         function (err) {
           if (err) {

@@ -443,6 +443,9 @@ function createTables() {
         // --- YouTube "altered or synthetic content" (AI) disclosure: NULL = not set, 1 = yes, 0 = no.
         ['streams', 'youtube_ai_content', 'INTEGER'],
         ['stream_rotations', 'youtube_ai_content', 'INTEGER'],
+        // --- Privacy to switch the video to once the live has ended: NULL/'' = keep, 'unlisted', 'private'.
+        ['streams', 'youtube_after_end_privacy', 'TEXT'],
+        ['stream_rotations', 'youtube_after_end_privacy', 'TEXT'],
         // --- Playlist audio mixing: 'replace' (default, old behavior - background
         // music replaces the video's own audio) or 'mix' (both are mixed together,
         // each at its own gain).

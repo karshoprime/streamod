@@ -408,6 +408,47 @@ async function applyBroadcastLocalizations(youtube, videoId, { user, title, desc
  * The other status fields are sent back unchanged (videos.update replaces the
  * whole status part).
  */
+const PRIVACY_RANK = { public: 2, unlisted: 1, private: 0 };
+
+/**
+ * "After the live ends" option: switches the finished live's video to
+ * unlisted or private. Only ever makes it less visible (a private video is
+ * never turned into an unlisted one). Best-effort, never throws.
+ */
+async function applyAfterEndPrivacy(streamOrId, reason = 'live ended') {
+  try {
+    const stream = typeof streamOrId === 'object' ? streamOrId : await Stream.findById(streamOrId);
+    const target = stream && stream.youtube_after_end_privacy;
+    if (!stream || !stream.is_youtube_api || !stream.youtube_broadcast_id || !['unlisted', 'private'].includes(target)) return false;
+
+    const { youtube } = await getYouTubeClientForStream(stream);
+    const resp = await youtube.videos.list({ part: 'status', id: stream.youtube_broadcast_id });
+    const status = resp.data.items?.[0]?.status;
+    if (!status) return false;
+    if ((PRIVACY_RANK[status.privacyStatus] ?? 2) <= PRIVACY_RANK[target]) return true;
+
+    await youtube.videos.update({
+      part: 'status',
+      requestBody: {
+        id: stream.youtube_broadcast_id,
+        status: {
+          privacyStatus: target,
+          embeddable: status.embeddable,
+          license: status.license,
+          publicStatsViewable: status.publicStatsViewable,
+          selfDeclaredMadeForKids: status.selfDeclaredMadeForKids ?? status.madeForKids ?? false,
+          ...(typeof status.containsSyntheticMedia === 'boolean' ? { containsSyntheticMedia: status.containsSyntheticMedia } : {})
+        }
+      }
+    });
+    console.log(`[YouTubeService] ${reason}: video ${stream.youtube_broadcast_id} set from ${status.privacyStatus} to ${target}`);
+    return true;
+  } catch (err) {
+    console.warn(`[YouTubeService] Could not change privacy after the live ended: ${err.response?.data?.error?.message || err.message}`);
+    return false;
+  }
+}
+
 async function applyAiContentFlag(youtube, videoId, value) {
   if (value === null || value === undefined || value === '' || !videoId) return false;
   const flag = !!Number(value);
@@ -1050,6 +1091,8 @@ async function deleteYouTubeBroadcast(streamId) {
       console.log(`Note: Could not transition broadcast ${stream.youtube_broadcast_id} to complete: ${transitionError.message}`);
     }
 
+    await applyAfterEndPrivacy(stream, 'Live stopped');
+
     await Stream.update(streamId, {
       rtmp_url: '',
       stream_key: ''
@@ -1139,6 +1182,7 @@ module.exports = {
   acquireBroadcast,
   resolveBroadcastMetadata,
   applyAiContentFlag,
+  applyAfterEndPrivacy,
   handleYouTubeAuthError,
   isInvalidGrantError,
   insertAdBreak,

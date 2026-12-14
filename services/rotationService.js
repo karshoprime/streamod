@@ -630,6 +630,7 @@ try {
       key_stream_name: keyStreamName || null,
       audio_fade_in: Number(rotation.audio_fade_in) || 0,
       youtube_ai_content: rotation.youtube_ai_content,
+      youtube_after_end_privacy: rotation.youtube_after_end_privacy || null,
       is_youtube_api: true,
       schedule_time: rotation.start_time,
       end_time: rotation.end_time

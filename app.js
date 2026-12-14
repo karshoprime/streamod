@@ -114,6 +114,11 @@ function parseAudioFadeIn(value) {
  * "AI content" option (YouTube's altered or synthetic content disclosure):
  * 1 = yes, 0 = no, null = not set (leave YouTube's value alone).
  */
+/** "After the live ends" privacy: 'unlisted' | 'private' | null (keep as is). */
+function parseAfterEndPrivacy(value) {
+  return ['unlisted', 'private'].includes(value) ? value : null;
+}
+
 function parseAiContent(value) {
   if (value === true || value === 1 || value === '1' || value === 'true' || value === 'yes') return 1;
   if (value === false || value === 0 || value === '0' || value === 'false' || value === 'no') return 0;
@@ -3944,7 +3949,8 @@ app.post('/api/streams/youtube', isAuthenticated, uploadThumbnail.single('thumbn
       key_stream_name: parseKeyStreamName(keyStreamName),
       nonstop: parseBoolField(nonstop),
       audio_fade_in: parseAudioFadeIn(req.body.audioFadeIn),
-      youtube_ai_content: parseAiContent(req.body.aiContent)
+      youtube_ai_content: parseAiContent(req.body.aiContent),
+      youtube_after_end_privacy: parseAfterEndPrivacy(req.body.afterEndPrivacy)
     };
 
     if (streamData.nonstop) {
@@ -4078,6 +4084,9 @@ app.put('/api/streams/:id', isAuthenticated, uploadThumbnail.single('thumbnail')
       }
       if (req.body.aiContent !== undefined) {
         updateData.youtube_ai_content = parseAiContent(req.body.aiContent);
+      }
+      if (req.body.afterEndPrivacy !== undefined) {
+        updateData.youtube_after_end_privacy = parseAfterEndPrivacy(req.body.afterEndPrivacy);
       }
       if (req.body.ytChannelId) {
         const YoutubeChannel = require('./models/YoutubeChannel');
@@ -5245,7 +5254,8 @@ function parseRotationSettings(body) {
       youtube_source_language: sourceLanguage,
       ...(body.key_stream_name !== undefined ? { key_stream_name: parseKeyStreamName(body.key_stream_name) } : {}),
       ...(body.audio_fade_in !== undefined ? { audio_fade_in: parseAudioFadeIn(body.audio_fade_in) } : {}),
-      ...(body.ai_content !== undefined ? { youtube_ai_content: parseAiContent(body.ai_content) } : {})
+      ...(body.ai_content !== undefined ? { youtube_ai_content: parseAiContent(body.ai_content) } : {}),
+      ...(body.after_end_privacy !== undefined ? { youtube_after_end_privacy: parseAfterEndPrivacy(body.after_end_privacy) } : {})
     }
   };
 }
