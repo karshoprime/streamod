@@ -246,7 +246,7 @@ app.locals.helpers = {
   }
 };
 
-app.use(session({
+const sessionMiddleware = session({
   store: new SQLiteStore({
     db: 'sessions.db',
     dir: path.join(__dirname, 'db'),
@@ -261,7 +261,12 @@ app.use(session({
     secure: process.env.NODE_ENV === 'production',
     maxAge: 24 * 60 * 60 * 1000
   }
-}));
+});
+app.use(sessionMiddleware);
+// Browser menu: /browser-app/* goes to the Chromium container (admin only).
+// Before the body parsers, so uploads/forms inside the browser pass through untouched.
+const browserProxy = require('./services/browserProxy');
+app.use(browserProxy.middleware);
 app.use(async (req, res, next) => {
   if (req.session && req.session.userId) {
     try {
@@ -5603,6 +5608,14 @@ app.post('/api/rotations/:id/stop', isAuthenticated, async (req, res) => {
   }
 });
 
+app.get('/browser', isAdmin, (req, res) => {
+  res.render('browser', { title: 'Browser', active: 'browser' });
+});
+
+app.get('/api/browser/status', isAdmin, async (req, res) => {
+  res.json(await browserProxy.status());
+});
+
 const server = app.listen(port, '0.0.0.0', async () => {
   try {
     await initializeDatabase();
@@ -5688,6 +5701,7 @@ const server = app.listen(port, '0.0.0.0', async () => {
     console.error('Failed to sync stream statuses:', error);
   }
 });
+browserProxy.attachUpgrade(server, sessionMiddleware);
 
 app.get('/translate', isAuthenticated, async (req, res) => {
   try {

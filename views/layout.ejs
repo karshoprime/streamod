@@ -133,6 +133,11 @@
           <span class="sidebar-tooltip group-hover:scale-100">Stream History</span>
         </a>
         <% if (req.session && req.session.user_role === 'admin') { %>
+        <a href="/browser" class="sidebar-icon group <%= active === 'browser' ? 'bg-primary' : '' %>">
+          <i class="ti ti-world-www text-xl"></i>
+          <span class="text-xs mt-1">Browser</span>
+          <span class="sidebar-tooltip group-hover:scale-100">Browser on this VPS</span>
+        </a>
         <a href="/users" class="sidebar-icon group <%= active === 'users' ? 'bg-primary' : '' %>">
           <i class="ti ti-users text-xl"></i>
           <span class="text-xs mt-1">Users</span>
@@ -269,6 +274,10 @@
         </div>
         <div class="h-px bg-gray-700 my-2"></div>
         <% if (req.session && req.session.user_role === 'admin') { %>
+        <a href="/browser" class="flex items-center py-2 text-gray-300 hover:text-white text-sm">
+          <i class="ti ti-world-www mr-2"></i>
+          <span>Browser</span>
+        </a>
         <a href="/users" class="flex items-center py-2 text-gray-300 hover:text-white text-sm">
           <i class="ti ti-users mr-2"></i>
           <span>Users</span>
