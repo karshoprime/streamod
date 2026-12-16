@@ -5,6 +5,9 @@
 #   bash scripts/install-browser.sh stop     stop it (frees RAM/CPU)
 #   bash scripts/install-browser.sh start    start it again
 #   bash scripts/install-browser.sh remove   remove the container (profile in /opt/streamod-browser is kept)
+# Light settings by default (no GPU on the VPS, CPU shared with live streams, and a
+# remote screen sent over a long distance): 20 fps, 2.5 Mbps, 1280x720, no audio.
+# Override when needed, e.g.:  BROWSER_FPS=30 BROWSER_WIDTH=1600 BROWSER_HEIGHT=900 BROWSER_AUDIO=true bash scripts/install-browser.sh
 set -e
 NAME=streamod-browser
 DATA=/opt/streamod-browser
@@ -41,6 +44,12 @@ $SUDO docker run -d --name $NAME --restart unless-stopped \
   -e PUID=1000 -e PGID=1000 \
   -e TZ="$(cat /etc/timezone 2>/dev/null || echo Asia/Kuala_Lumpur)" \
   -e SUBFOLDER=/browser-app/ \
+  -e SELKIES_FRAMERATE="${BROWSER_FPS:-20},8-60" \
+  -e SELKIES_VIDEO_BITRATE="${BROWSER_BITRATE:-2500},500-8000" \
+  -e SELKIES_ENCODER="h264enc,jpeg" \
+  -e SELKIES_MANUAL_WIDTH="${BROWSER_WIDTH:-1280}" \
+  -e SELKIES_MANUAL_HEIGHT="${BROWSER_HEIGHT:-720}" \
+  -e SELKIES_AUDIO_ENABLED="${BROWSER_AUDIO:-false}" \
   -e TITLE="streamod browser" \
   -v "$DATA":/config \
   --shm-size=1gb \
