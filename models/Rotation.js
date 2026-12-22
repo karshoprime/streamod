@@ -5,7 +5,29 @@ class Rotation {
   static normalizeRotationItem(row) {
     if (!row) return row;
     row.youtube_monetization = row.youtube_monetization === 1;
+    row.extra_thumbnails = Rotation.parseExtraThumbnails(row.extra_thumbnails);
+    row.thumbnail_index = parseInt(row.thumbnail_index, 10) || 0;
     return row;
+  }
+
+  static parseExtraThumbnails(value) {
+    if (Array.isArray(value)) return value;
+    if (!value) return [];
+    try {
+      const list = JSON.parse(value);
+      return Array.isArray(list) ? list.filter(t => t && (t.thumbnail_path || t.original_thumbnail_path)) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  /** All thumbnails of an item in rotation order: the main one, then the extras. */
+  static itemThumbnails(item) {
+    const list = [];
+    if (item && (item.original_thumbnail_path || item.thumbnail_path) && item.thumbnail_path !== 'rotations') {
+      list.push({ thumbnail_path: item.thumbnail_path, original_thumbnail_path: item.original_thumbnail_path });
+    }
+    return list.concat(Rotation.parseExtraThumbnails(item && item.extra_thumbnails));
   }
 
   static create(rotationData) {
@@ -200,14 +222,17 @@ class Rotation {
       privacy = 'unlisted',
       category = '22',
       youtube_monetization = false,
-      youtube_ad_settings = null
+      youtube_ad_settings = null,
+      extra_thumbnails = null,
+      thumbnail_index = 0
     } = itemData;
+    const extraJson = Array.isArray(extra_thumbnails) ? JSON.stringify(extra_thumbnails) : (extra_thumbnails || null);
 
     return new Promise((resolve, reject) => {
       db.run(
-        `INSERT INTO rotation_items (id, rotation_id, order_index, video_id, title, description, tags, thumbnail_path, original_thumbnail_path, privacy, category, youtube_monetization, youtube_ad_settings)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, rotation_id, order_index, video_id, title, description, tags, thumbnail_path, original_thumbnail_path, privacy, category, youtube_monetization ? 1 : 0, youtube_ad_settings],
+        `INSERT INTO rotation_items (id, rotation_id, order_index, video_id, title, description, tags, thumbnail_path, original_thumbnail_path, privacy, category, youtube_monetization, youtube_ad_settings, extra_thumbnails, thumbnail_index)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, rotation_id, order_index, video_id, title, description, tags, thumbnail_path, original_thumbnail_path, privacy, category, youtube_monetization ? 1 : 0, youtube_ad_settings, extraJson, parseInt(thumbnail_index, 10) || 0],
         function(err) {
           if (err) {
             console.error('Error adding rotation item:', err.message);

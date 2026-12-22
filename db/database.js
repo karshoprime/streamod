@@ -446,6 +446,10 @@ function createTables() {
         // --- Privacy to switch the video to once the live has ended: NULL/'' = keep, 'unlisted', 'private'.
         ['streams', 'youtube_after_end_privacy', 'TEXT'],
         ['stream_rotations', 'youtube_after_end_privacy', 'TEXT'],
+        // --- Thumbnail rotation: more thumbnails per rotation item (JSON array of
+        // {thumbnail_path, original_thumbnail_path}), used in turn, one per new live.
+        ['rotation_items', 'extra_thumbnails', 'TEXT'],
+        ['rotation_items', 'thumbnail_index', 'INTEGER DEFAULT 0'],
         // --- Playlist audio mixing: 'replace' (default, old behavior - background
         // music replaces the video's own audio) or 'mix' (both are mixed together,
         // each at its own gain).

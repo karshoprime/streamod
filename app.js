@@ -5285,6 +5285,38 @@ app.get('/api/rotations/:id/active-stream', isAuthenticated, async (req, res) =>
   }
 });
 
+/**
+ * Thumbnail rotation: the item's extra thumbnails. Keeps the ones sent back
+ * from the form (item.extra_thumbnails) and adds newly uploaded files named
+ * extra_thumbnail_<uploadIndex>_<n>. Each new live uses the next thumbnail.
+ */
+async function processExtraThumbnails(item, uploadedFiles) {
+  const kept = Array.isArray(item.extra_thumbnails)
+    ? item.extra_thumbnails
+        .filter(t => t && (t.thumbnail_path || t.original_thumbnail_path))
+        .map(t => ({
+          thumbnail_path: t.thumbnail_path ? path.basename(String(t.thumbnail_path)) : null,
+          original_thumbnail_path: t.original_thumbnail_path ? path.basename(String(t.original_thumbnail_path)) : null
+        }))
+    : [];
+  const prefix = `extra_thumbnail_${item.thumbnail_upload_index}_`;
+  const files = (uploadedFiles || [])
+    .filter(f => f.fieldname.startsWith(prefix) && f.size > 0)
+    .sort((a, b) => parseInt(a.fieldname.slice(prefix.length), 10) - parseInt(b.fieldname.slice(prefix.length), 10));
+  for (const file of files) {
+    const thumbFilename = `thumb-${path.parse(file.filename).name}.jpg`;
+    let thumbnailPath = file.filename;
+    try {
+      await generateImageThumbnail(file.path, thumbFilename);
+      thumbnailPath = thumbFilename;
+    } catch (err) {
+      console.error('Error generating rotation thumbnail:', err);
+    }
+    kept.push({ thumbnail_path: thumbnailPath, original_thumbnail_path: file.filename });
+  }
+  return kept.slice(0, 20);
+}
+
 app.post('/api/rotations', isAuthenticated, uploadThumbnail.any(), async (req, res) => {
   try {
     const { name, repeat_mode, start_time, end_time, items, youtube_channel_id } = req.body;
@@ -5339,6 +5371,7 @@ app.post('/api/rotations', isAuthenticated, uploadThumbnail.any(), async (req, r
         }
       }
       
+      const extraThumbnails = await processExtraThumbnails(item, uploadedFiles);
       await Rotation.addItem({
         rotation_id: rotation.id,
         order_index: item.order_index,
@@ -5348,6 +5381,8 @@ app.post('/api/rotations', isAuthenticated, uploadThumbnail.any(), async (req, r
         tags: item.tags || '',
         thumbnail_path: thumbnailPath,
         original_thumbnail_path: originalThumbnailPath,
+        extra_thumbnails: extraThumbnails,
+        thumbnail_index: parseInt(item.thumbnail_index, 10) || 0,
         privacy: item.privacy || 'unlisted',
         category: item.category || '22',
         youtube_monetization: rotationSettings.adSettings.enabled,
@@ -5447,6 +5482,7 @@ const uploadedFileMap = new Map(
             }
           }
 
+          const extraThumbnails = await processExtraThumbnails(item, uploadedFiles);
           pendingItems.push({
             rotation_id: req.params.id,
             order_index: item.order_index,
@@ -5456,6 +5492,8 @@ const uploadedFileMap = new Map(
             tags: item.tags || '',
             thumbnail_path: thumbnailPath,
             original_thumbnail_path: originalThumbnailPath,
+            extra_thumbnails: extraThumbnails,
+            thumbnail_index: parseInt(item.thumbnail_index, 10) || 0,
             privacy: item.privacy || 'unlisted',
             category: item.category || '22',
             youtube_monetization: rotationSettings.adSettings.enabled,
@@ -5504,6 +5542,7 @@ const uploadedFileMap = new Map(
           }
         }
 
+        const extraThumbnails = await processExtraThumbnails(item, uploadedFiles);
         await Rotation.addItem({
           rotation_id: req.params.id,
           order_index: item.order_index,
@@ -5513,6 +5552,8 @@ const uploadedFileMap = new Map(
           tags: item.tags || '',
           thumbnail_path: thumbnailPath,
           original_thumbnail_path: originalThumbnailPath,
+          extra_thumbnails: extraThumbnails,
+          thumbnail_index: parseInt(item.thumbnail_index, 10) || 0,
           privacy: item.privacy || 'unlisted',
           category: item.category || '22',
           youtube_monetization: rotationSettings.adSettings.enabled,

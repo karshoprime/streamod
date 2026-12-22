@@ -719,6 +719,14 @@ function addRotationItem() {
               <p class="text-xs text-gray-500">Recommended: 1280x720</p>
             </div>
           </div>
+          <div class="extra-thumbs mt-3">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-xs text-gray-400">More thumbnails <span class="text-gray-500">· each new live of this item uses the next one in turn</span></p>
+              <button type="button" class="extra-thumb-add shrink-0 text-xs px-2 py-1 rounded-md bg-dark-700 hover:bg-dark-600 text-gray-200 flex items-center gap-1"><i class="ti ti-plus"></i>Add</button>
+            </div>
+            <input type="file" accept="image/*" multiple class="hidden extra-thumb-input">
+            <div class="extra-thumb-list flex flex-wrap gap-2 mt-2"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -729,6 +737,7 @@ function addRotationItem() {
   initVideoSelector(itemEl, idx);
   initTagsInput(itemEl, idx);
   initThumbnailUpload(itemEl);
+  initExtraThumbnails(itemEl);
 }
 
 function initVideoSelector(itemEl, idx) {
@@ -929,6 +938,47 @@ function initTagsInput(itemEl, idx) {
   container._addTags = addTags;
 }
 
+/* ---- Thumbnail rotation: extra thumbnails per item ---- */
+function initExtraThumbnails(itemEl) {
+  itemEl._extraExisting = itemEl._extraExisting || [];
+  itemEl._extraNew = itemEl._extraNew || [];
+  const input = itemEl.querySelector('.extra-thumb-input');
+  itemEl.querySelector('.extra-thumb-add').addEventListener('click', () => input.click());
+  input.addEventListener('change', (e) => {
+    const files = Array.from(e.target.files || []);
+    const room = 20 - itemEl._extraExisting.length - itemEl._extraNew.length;
+    if (files.length > room) showToast('error', 'Up to 20 extra thumbnails per item');
+    files.slice(0, Math.max(0, room)).forEach(f => itemEl._extraNew.push({ file: f, url: URL.createObjectURL(f) }));
+    input.value = '';
+    renderExtraThumbnails(itemEl);
+  });
+  renderExtraThumbnails(itemEl);
+}
+
+function renderExtraThumbnails(itemEl) {
+  const list = itemEl.querySelector('.extra-thumb-list');
+  if (!list) return;
+  const hasMain = !!(itemEl.dataset.thumbnailPath || itemEl.querySelector('.thumbnail-input')?.files[0]);
+  const total = (hasMain ? 1 : 0) + itemEl._extraExisting.length + itemEl._extraNew.length;
+  const next = total ? (parseInt(itemEl.dataset.thumbnailIndex || '0', 10) || 0) % total : 0;
+  const tile = (src, kind, i, position) => `
+    <div class="relative w-24 h-14 rounded-md overflow-hidden border ${position === next && total > 1 ? 'border-primary' : 'border-gray-600'} bg-dark-900">
+      <img src="${src}" class="w-full h-full object-cover" alt="">
+      <span class="absolute bottom-0 left-0 text-[10px] px-1 bg-black/70 text-gray-200">#${position + 1}${position === next && total > 1 ? ' · next' : ''}</span>
+      <button type="button" data-kind="${kind}" data-i="${i}" class="extra-thumb-remove absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-black/70 hover:bg-red-600 text-white text-xs flex items-center justify-center" title="Remove"><i class="ti ti-x"></i></button>
+    </div>`;
+  const offset = hasMain ? 1 : 0;
+  list.innerHTML =
+    itemEl._extraExisting.map((t, i) => tile(`/uploads/thumbnails/${String(t.thumbnail_path || t.original_thumbnail_path).split('/').pop()}`, 'existing', i, offset + i)).join('') +
+    itemEl._extraNew.map((t, i) => tile(t.url, 'new', i, offset + itemEl._extraExisting.length + i)).join('');
+  list.querySelectorAll('.extra-thumb-remove').forEach(btn => btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const arr = btn.dataset.kind === 'existing' ? itemEl._extraExisting : itemEl._extraNew;
+    arr.splice(parseInt(btn.dataset.i, 10), 1);
+    renderExtraThumbnails(itemEl);
+  }));
+}
+
 function initThumbnailUpload(itemEl) {
   const area = itemEl.querySelector('.thumbnail-upload-area');
   const input = itemEl.querySelector('.thumbnail-input');
@@ -948,6 +998,7 @@ function initThumbnailUpload(itemEl) {
         img.src = ev.target.result;
         preview.classList.remove('hidden');
         placeholder.classList.add('hidden');
+        renderExtraThumbnails(itemEl);
       };
       reader.readAsDataURL(file);
     }
@@ -1084,12 +1135,18 @@ async function saveRotation() {
       tags,
       thumbnail_upload_index: i,
       thumbnail_path: thumbnailPath,
-      original_thumbnail_path: originalThumbnailPath
+      original_thumbnail_path: originalThumbnailPath,
+      extra_thumbnails: rotationId ? (item._extraExisting || []) : [],
+      thumbnail_index: rotationId ? (parseInt(item.dataset.thumbnailIndex || '0', 10) || 0) : 0
     });
     
     if (thumbnailInput.files[0]) {
       const compressedThumbnail = await compressRotationThumbnail(thumbnailInput.files[0]);
       formData.append(`thumbnail_${i}`, compressedThumbnail, compressedThumbnail.name);
+    }
+    for (let n = 0; n < (item._extraNew || []).length; n++) {
+      const compressedExtra = await compressRotationThumbnail(item._extraNew[n].file);
+      formData.append(`extra_thumbnail_${i}_${n}`, compressedExtra, compressedExtra.name);
     }
   }
   
@@ -1307,6 +1364,11 @@ async function editRotation(id) {
           } else {
             itemEl.dataset.originalThumbnail = '';
           }
+
+          itemEl._extraExisting = Array.isArray(item.extra_thumbnails) ? item.extra_thumbnails.slice() : [];
+          itemEl._extraNew = [];
+          itemEl.dataset.thumbnailIndex = String(item.thumbnail_index || 0);
+          renderExtraThumbnails(itemEl);
           
           if (item.tags) {
             const container = itemEl.querySelector('.tags-container');

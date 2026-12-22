@@ -545,8 +545,12 @@ try {
       streamId: liveStream.id
     });
 
-    const thumbnailToUpload = item.original_thumbnail_path || item.thumbnail_path;
-    if (thumbnailToUpload) {
+    // Thumbnail rotation: each new live of this item uses the next of its thumbnails.
+    const thumbnails = Rotation.itemThumbnails(item);
+    if (thumbnails.length > 0) {
+      const index = (parseInt(item.thumbnail_index, 10) || 0) % thumbnails.length;
+      const chosen = thumbnails[index];
+      const thumbnailToUpload = chosen.original_thumbnail_path || chosen.thumbnail_path;
       try {
         const thumbnailPath = path.join(__dirname, '..', 'public', 'uploads', 'thumbnails', thumbnailToUpload);
         if (fs.existsSync(thumbnailPath)) {
@@ -557,9 +561,21 @@ try {
               body: fs.createReadStream(thumbnailPath)
             }
           });
+          if (thumbnails.length > 1) {
+            console.log(`[RotationService] Thumbnail ${index + 1}/${thumbnails.length} used for "${item.title}"`);
+          }
+        } else {
+          console.warn(`[RotationService] Thumbnail file missing: ${thumbnailToUpload}`);
         }
       } catch (thumbError) {
         console.error('[RotationService] Error setting thumbnail:', thumbError.message);
+      }
+      if (thumbnails.length > 1 && item.id) {
+        try {
+          await Rotation.updateItem(item.id, { thumbnail_index: (index + 1) % thumbnails.length });
+        } catch (e) {
+          console.warn('[RotationService] Could not advance thumbnail rotation:', e.message);
+        }
       }
     }
 
@@ -766,6 +782,8 @@ async function applyPendingRotationChanges(rotationId) {
         tags: item.tags || '',
         thumbnail_path: item.thumbnail_path || null,
         original_thumbnail_path: item.original_thumbnail_path || null,
+        extra_thumbnails: item.extra_thumbnails || null,
+        thumbnail_index: item.thumbnail_index || 0,
         privacy: item.privacy || 'unlisted',
         category: item.category || '22',
         youtube_monetization: item.youtube_monetization === true || item.youtube_monetization === 'true',
