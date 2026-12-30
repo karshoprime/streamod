@@ -1400,8 +1400,13 @@ async function editRotation(id) {
   }
 }
 
+// Keeps the image as it is when YouTube accepts it (JPEG/PNG up to 2 MB). Only a
+// larger file is resized (max 1920 px wide) and saved as a high-quality JPEG.
 async function compressRotationThumbnail(file) {
   if (!file || !file.type.startsWith('image/')) {
+    return file;
+  }
+  if (file.size <= 2 * 1024 * 1024 && ['image/jpeg', 'image/png'].includes(file.type)) {
     return file;
   }
 
@@ -1414,8 +1419,8 @@ async function compressRotationThumbnail(file) {
       img.src = imageUrl;
     });
 
-    const maxWidth = 1280;
-    const maxHeight = 720;
+    const maxWidth = 1920;
+    const maxHeight = 1080;
     const ratio = Math.min(maxWidth / image.width, maxHeight / image.height, 1);
     const width = Math.round(image.width * ratio);
     const height = Math.round(image.height * ratio);
@@ -1424,9 +1429,15 @@ async function compressRotationThumbnail(file) {
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext('2d');
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
     context.drawImage(image, 0, 0, width, height);
 
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+    let blob = null;
+    for (const quality of [0.95, 0.92, 0.88, 0.85]) {
+      blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+      if (blob && blob.size <= 2 * 1024 * 1024) break;
+    }
     URL.revokeObjectURL(imageUrl);
 
     if (!blob) {

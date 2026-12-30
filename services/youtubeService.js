@@ -993,19 +993,8 @@ async function createYouTubeBroadcastInner(streamId, baseUrl) {
 
   if (stream.youtube_thumbnail) {
     try {
-      const projectRoot = path.resolve(__dirname, '..');
-      const thumbnailPath = path.join(projectRoot, 'public', stream.youtube_thumbnail);
-      if (fs.existsSync(thumbnailPath)) {
-        const thumbnailStream = fs.createReadStream(thumbnailPath);
-        await youtube.thumbnails.set({
-          videoId: broadcast.id,
-          media: {
-            mimeType: 'image/jpeg',
-            body: thumbnailStream
-          }
-        });
-        console.log(`[YouTubeService] Uploaded thumbnail for broadcast ${broadcast.id}`);
-      }
+      // Full-quality original, not the 320x180 dashboard preview.
+      await require('./thumbnailUpload').setYouTubeThumbnail(youtube, broadcast.id, stream.youtube_thumbnail, '[YouTubeService]');
     } catch (thumbError) {
       console.log('[YouTubeService] Note: Could not upload thumbnail:', thumbError.message);
     }

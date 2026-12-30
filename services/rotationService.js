@@ -552,20 +552,9 @@ try {
       const chosen = thumbnails[index];
       const thumbnailToUpload = chosen.original_thumbnail_path || chosen.thumbnail_path;
       try {
-        const thumbnailPath = path.join(__dirname, '..', 'public', 'uploads', 'thumbnails', thumbnailToUpload);
-        if (fs.existsSync(thumbnailPath)) {
-          await youtube.thumbnails.set({
-            videoId: broadcast.id,
-            media: {
-              mimeType: 'image/jpeg',
-              body: fs.createReadStream(thumbnailPath)
-            }
-          });
-          if (thumbnails.length > 1) {
-            console.log(`[RotationService] Thumbnail ${index + 1}/${thumbnails.length} used for "${item.title}"`);
-          }
-        } else {
-          console.warn(`[RotationService] Thumbnail file missing: ${thumbnailToUpload}`);
+        const ok = await require('./thumbnailUpload').setYouTubeThumbnail(youtube, broadcast.id, thumbnailToUpload, '[RotationService]');
+        if (ok && thumbnails.length > 1) {
+          console.log(`[RotationService] Thumbnail ${index + 1}/${thumbnails.length} used for "${item.title}"`);
         }
       } catch (thumbError) {
         console.error('[RotationService] Error setting thumbnail:', thumbError.message);
