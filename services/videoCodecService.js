@@ -14,11 +14,37 @@ const { v4: uuidv4 } = require('uuid');
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(PROJECT_ROOT, 'public');
 
+// "Optimize for loop" bitrates follow YouTube's live encoder table for
+// H.265 (Dec 2026): minimum / recommended Mbps per ingest resolution and
+// frame rate. CRF alone let dark, detailed scenes (night rain) drop to a few
+// Mbps, at or below YouTube's minimum, which shows up as blocky live video.
+const YOUTUBE_HEVC_BITRATES = [
+  // [max height, fps <= 30: {min, rec}, fps > 30: {min, rec}]
+  [360,  { min: 0.3, rec: 3 },  { min: 0.3, rec: 3 }],
+  [480,  { min: 0.3, rec: 3 },  { min: 0.3, rec: 3 }],
+  [720,  { min: 2, rec: 6 },    { min: 2, rec: 6 }],
+  [1080, { min: 4, rec: 10 },   { min: 4, rec: 12 }],
+  [1440, { min: 5, rec: 15 },   { min: 6, rec: 24 }],
+  [2160, { min: 8, rec: 30 },   { min: 10, rec: 35 }]
+];
+
+function youtubeHevcBitrate(height, fps) {
+  const row = YOUTUBE_HEVC_BITRATES.find(r => (height || 1080) <= r[0]) || YOUTUBE_HEVC_BITRATES[YOUTUBE_HEVC_BITRATES.length - 1];
+  return (fps || 30) > 31 ? row[2] : row[1];
+}
+
+// share of YouTube's recommended bitrate (never below its minimum)
 const QUALITY_PRESETS = {
-  high: { crf: 20, label: 'High quality' },
-  balanced: { crf: 23, label: 'Balanced' },
-  small: { crf: 26, label: 'Smallest file' }
+  high: { share: 1.0, label: 'High quality (YouTube recommended bitrate)' },
+  balanced: { share: 0.75, label: 'Balanced' },
+  small: { share: 0.5, label: 'Smallest file' }
 };
+
+function optimizeBitrateKbps(info, quality) {
+  const preset = QUALITY_PRESETS[quality] || QUALITY_PRESETS.balanced;
+  const yt = youtubeHevcBitrate(info.height, info.fps);
+  return Math.round(Math.max(yt.min * 1.2, yt.rec * preset.share) * 1000);
+}
 const KEYFRAME_SECONDS = 2;
 const KEYFRAME_SCAN_SECONDS = 60;
 // YouTube asks for a keyframe every 2s and rejects anything above 4s.
@@ -374,8 +400,8 @@ function getJobsForUser(userId) {
 }
 
 function buildOptimizeArgs(inputPath, outputPath, info, quality) {
-  const preset = QUALITY_PRESETS[quality] || QUALITY_PRESETS.balanced;
   const fps = info.fps && info.fps > 0 ? info.fps : 30;
+  const kbps = optimizeBitrateKbps({ ...info, fps }, quality);
   const keyint = Math.max(1, Math.round(fps * KEYFRAME_SECONDS));
   const frameRate = info.frameRate && parseRational(info.frameRate) ? info.frameRate : String(fps);
   const audioArgs = !info.audioCodec
@@ -395,10 +421,11 @@ function buildOptimizeArgs(inputPath, outputPath, info, quality) {
     '-map_metadata', '-1',
     '-c:v', 'libx265',
     '-preset', 'medium',
-    '-crf', String(preset.crf),
+    // Near-constant bitrate at YouTube's recommended level (YouTube asks for CBR).
+    '-b:v', `${kbps}k`,
     // Fixed-length closed GOP with no B-frames: every loop iteration starts on
     // a clean keyframe and timestamps stay monotonic across the seam.
-    '-x265-params', `keyint=${keyint}:min-keyint=${keyint}:scenecut=0:open-gop=0:bframes=0:log-level=error`,
+    '-x265-params', `keyint=${keyint}:min-keyint=${keyint}:scenecut=0:open-gop=0:bframes=0:vbv-maxrate=${Math.round(kbps * 1.15)}:vbv-bufsize=${kbps * 2}:log-level=error`,
     '-pix_fmt', 'yuv420p',
     '-r', frameRate,
     '-tag:v', 'hvc1',
@@ -618,6 +645,7 @@ function cleanupStaleTempFiles() {
 
 module.exports = {
   QUALITY_PRESETS,
+  youtubeHevcBitrate,
   MAX_GOP_SECONDS,
   getFfmpegPath,
   getFfprobePath,

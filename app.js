@@ -2493,7 +2493,7 @@ app.get('/api/system/ffmpeg-info', isAuthenticated, async (req, res) => {
       hevcRtmp: info.hevcRtmp,
       hasLibx265: info.hasLibx265,
       maxGopSeconds: videoCodecService.MAX_GOP_SECONDS,
-      qualities: Object.entries(videoCodecService.QUALITY_PRESETS).map(([id, preset]) => ({ id, label: preset.label, crf: preset.crf }))
+      qualities: Object.entries(videoCodecService.QUALITY_PRESETS).map(([id, preset]) => ({ id, label: preset.label, share: preset.share }))
     });
   } catch (error) {
     console.error('Error reading FFmpeg info:', error);

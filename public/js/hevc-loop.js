@@ -210,7 +210,7 @@
     if (typeof window.createModalDialog !== 'function') return;
 
     const options = (info.qualities || []).map(q =>
-      `<option value="${escapeHtml(q.id)}" ${q.id === 'balanced' ? 'selected' : ''}>${escapeHtml(q.label)} (CRF ${q.crf})</option>`
+      `<option value="${escapeHtml(q.id)}" ${q.id === 'balanced' ? 'selected' : ''}>${escapeHtml(q.label)} (${Math.round((q.share || 1) * 100)}% of YouTube's recommended bitrate)</option>`
     ).join('');
     const versionNote = info.hevcRtmp ? '' : `
       <span class="block mt-3 text-yellow-300">Note: this server runs FFmpeg ${escapeHtml(info.version || 'unknown')}. You can create the file now, but streaming H.265 needs FFmpeg 6.1+.</span>`;

@@ -124,6 +124,43 @@ async function checkCopyModeVideo(streamId, filePaths) {
   if (hasHevc) {
     addStreamLog(streamId, 'Source video is H.265/HEVC - sending as-is over Enhanced RTMP (codec copy)');
   }
+  checkYouTubeSpec(streamId, filePaths).catch(() => {});
+}
+
+// Codec copy sends the file as it is, so the file itself has to meet YouTube's
+// live encoder table. Only warns (in the stream log); never blocks a stream.
+const specChecked = new Map();
+async function checkYouTubeSpec(streamId, filePaths) {
+  for (const filePath of filePaths.slice(0, 5)) {
+    let stat;
+    try { stat = fs.statSync(filePath); } catch (e) { continue; }
+    const key = `${filePath}:${stat.size}:${stat.mtimeMs}`;
+    let notes = specChecked.get(key);
+    if (!notes) {
+      const info = await videoCodecService.probeVideo(filePath, { withGop: true });
+      notes = [];
+      const name = path.basename(filePath);
+      const mbps = info.bitrate ? info.bitrate / 1000 : null;
+      const isHevcOrAv1 = ['hevc', 'av1'].includes(info.videoCodec);
+      const yt = videoCodecService.youtubeHevcBitrate(info.height, info.fps);
+      const min = isHevcOrAv1 ? yt.min : yt.min * 1.4;
+      const rec = isHevcOrAv1 ? yt.rec : yt.rec * 1.4;
+      if (mbps && mbps < min) {
+        notes.push(`${name}: ${mbps.toFixed(1)} Mbps is below YouTube's minimum (${min.toFixed(1)} Mbps) for ${info.height}p${Math.round(info.fps || 30)} ${info.videoCodec} - expect blocky live video`);
+      } else if (mbps && mbps < rec * 0.6) {
+        notes.push(`${name}: ${mbps.toFixed(1)} Mbps; YouTube recommends about ${Math.round(rec)} Mbps for ${info.height}p${Math.round(info.fps || 30)} ${info.videoCodec} - fine detail (rain) may look soft`);
+      }
+      if (info.gopSeconds && info.gopSeconds > 4) {
+        notes.push(`${name}: keyframes every ${info.gopSeconds}s - YouTube requires 4s or less (2s recommended); use "Optimize for loop" or re-export`);
+      }
+      if (info.audioCodec && !['aac', 'mp3'].includes(info.audioCodec)) {
+        notes.push(`${name}: audio is ${info.audioCodec}; it will be converted to AAC for YouTube`);
+      }
+      if (specChecked.size > 200) specChecked.clear();
+      specChecked.set(key, notes);
+    }
+    notes.forEach(n => addStreamLog(streamId, `YouTube spec: ${n}`));
+  }
 }
 
 // Same check, run before anything with side effects (e.g. creating a YouTube
